@@ -1,10 +1,12 @@
 import { HuntStatus, Locale } from '@ihunt/lib/constants';
+import { MINUTE } from '@ihunt/lib/formats';
 import { HuntSchema } from '@ihunt/lib/schemas';
 import { arrayOfLength } from '@ihunt/lib/utils';
 import { Clock, MapPin, Skull } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { useCurrencyFormat } from '@/hooks/use-currency-format';
+import { useIntervalState } from '@/hooks/use-interval';
 import { cn } from '@/lib/styles';
 import { PropsWithClassName } from '@/lib/types';
 
@@ -95,8 +97,12 @@ export function HuntMeta({
 	className?: string;
 	date?: Date;
 }) {
-	const formattedDate = useMemo(() => {
-		if (!(date instanceof Date) || status === HuntStatus.Active) {
+	const onDateInterval = useCallback(() => {
+		if (!date) {
+			return '';
+		}
+
+		if (status === HuntStatus.Active) {
 			return 'now';
 		}
 		const now = new Date();
@@ -109,15 +115,32 @@ export function HuntMeta({
 			});
 			return formatter.format(date);
 		}
-
 		const formatter = new Intl.RelativeTimeFormat('en');
+
 		return formatter.format(date.getDate() - now.getDate(), 'days');
 	}, [date, status]);
+	const formattedDate = useIntervalState({
+		cb: onDateInterval,
+		initial: '',
+		interval: MINUTE,
+	});
+
+	const header = (
+		<Header className="flex items-center gap-2 text-white" level={3}>
+			{name}
+		</Header>
+	);
+
+	if (!place && !formattedDate) {
+		return (
+			<div className={cn('w-full bg-black/40 p-2', className)}>{header}</div>
+		);
+	}
+
 	return (
 		<div className={cn('w-full bg-black/40 p-2', className)}>
-			<Header className="flex items-center gap-2 text-white" level={3}>
-				{name}
-			</Header>
+			{header}
+
 			<p className="align-text-bottom text-xs text-rose-600">
 				{place && (
 					<>
