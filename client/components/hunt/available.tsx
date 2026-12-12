@@ -6,7 +6,7 @@ import {
 } from '@ihunt/lib/constants';
 import { MINUTE, SECOND } from '@ihunt/lib/formats';
 import { SpotLockedSchema } from '@ihunt/lib/schemas';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleCheckBig, X } from 'lucide-react';
 import { useCallback, useId, useMemo, useState } from 'react';
 
@@ -21,37 +21,40 @@ import { Button } from '../ui/button';
 import { HuntBase } from './base';
 
 export function HuntDisplayAvailable(props: HuntDisplayProps) {
-	const { hunt, onAcceptHunt, remainingHunts = 0 } = props;
+	const { hunt, onAcceptHunt } = props;
 
 	const { danger, spots, id: huntId } = hunt;
+
+	const openSpots = spots.filter(
+		(spot) => spot.state === SpotStatus.Empty,
+	).length;
+	const { data: canJoinAnyHunt = false } = useQuery(
+		trpc.hunt.canJoinHunts.queryOptions(),
+	);
 
 	const currentHunterId = useHunterId();
 	const inviteSpot = spots.find(
 		(spot): spot is SpotLockedSchema =>
 			currentHunterId === spot.hunterId && spot.state === SpotStatus.Locked,
 	);
-
 	const hasAccepted = spots.find(
 		(spot) =>
 			currentHunterId === spot.hunterId && spot.state === SpotStatus.Taken,
 	);
 
-	const openSpots = spots.filter(
-		(spot) => spot.state === SpotStatus.Empty,
-	).length;
-	const canJoinHunt = remainingHunts > 0 && openSpots > 0;
+	const canJoinHunt = canJoinAnyHunt && openSpots > 0;
 
 	// Handlers
 	const invalidate = useInvalidate();
 	const handleAccept = useCallback(() => {
 		onAcceptHunt?.(huntId);
-		invalidate(trpc.hunt.getHuntsBy.queryKey());
+		invalidate(trpc.hunt.pathKey());
 	}, [huntId, onAcceptHunt, invalidate]);
 
 	const { mutate: rejectInvite } = useMutation(
 		trpc.invite.rejectInvite.mutationOptions({
 			onSuccess() {
-				invalidate(trpc.hunt.getHuntsBy.queryKey());
+				invalidate(trpc.hunt.pathKey());
 			},
 		}),
 	);
@@ -59,19 +62,10 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 		rejectInvite({ huntId });
 	}, [huntId, rejectInvite]);
 
-	return (
-		<HuntBase {...props}>
-			{inviteSpot && <HuntInvitePending spot={inviteSpot} />}
-
-			<div className="flex justify-center gap-2">
-				{!hasAccepted && canJoinHunt && (
-					<HuntJoinButton
-						danger={danger}
-						onAccept={handleAccept}
-						scheduledAt={hunt.scheduledAt}
-					/>
-				)}
-				{hasAccepted && (
+	if (hasAccepted) {
+		return (
+			<HuntBase {...props}>
+				<div className="flex justify-center gap-2">
 					<Button
 						className="rounded-full font-bold"
 						onClick={handleAccept}
@@ -80,8 +74,40 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 						<X />
 						Leave hunt
 					</Button>
+				</div>
+			</HuntBase>
+		);
+	}
+
+	if (!canJoinHunt) {
+		return (
+			<HuntBase {...props}>
+				{openSpots === 0 && <p className="text-center">No spots left</p>}
+				{!canJoinAnyHunt && (
+					<p className="text-center">Only one hunt at a time</p>
 				)}
-				{!hasAccepted && inviteSpot && (
+
+				<div className="flex justify-center gap-2">
+					<Button className="rounded-full font-bold" disabled>
+						<CircleCheckBig aria-label="Accept hunt" strokeWidth="3" />
+						Join hunt
+					</Button>
+				</div>
+			</HuntBase>
+		);
+	}
+
+	return (
+		<HuntBase {...props}>
+			{inviteSpot && <HuntInvitePending spot={inviteSpot} />}
+
+			<div className="flex justify-center gap-2">
+				<HuntJoinButton
+					danger={danger}
+					onAccept={handleAccept}
+					scheduledAt={hunt.scheduledAt}
+				/>
+				{inviteSpot && (
 					<Button
 						className="rounded-full font-bold"
 						onClick={handleReject}
@@ -92,16 +118,6 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 					</Button>
 				)}
 			</div>
-
-			{(canJoinHunt || remainingHunts === 0) && !hasAccepted && (
-				<p className="text-center text-sm">
-					You have {remainingHunts || 'no'} hunts left today.
-					<br />
-					<strong className="text-green-500">
-						Buy iHunt Premium to unlock more!
-					</strong>
-				</p>
-			)}
 		</HuntBase>
 	);
 }
@@ -120,6 +136,7 @@ function HuntInvitePending({ spot }: { spot: SpotLockedSchema }) {
 	}, [spot, invalidate]);
 	const remainingTime = useIntervalState({
 		cb: calculateRemainingTime,
+		initial: 0,
 		interval: 20 * SECOND,
 	});
 
@@ -227,7 +244,7 @@ function HuntJoinButton({
 			variant="success"
 		>
 			<CircleCheckBig aria-label="Accept hunt" strokeWidth="3" />
-			Accept
+			Join hunt
 		</Button>
 	);
 }

@@ -22,10 +22,10 @@ import { outputHuntSchema } from '../lib/schema';
 import {
 	claimHuntSpot,
 	clearHuntSpot,
-	dailyHuntCount,
 	hunterIdsByHunt,
 	spotByHunter,
 	hunterIdsToInvite,
+	canJoinNewHunt,
 } from '../lib/spot';
 import { router, userProcedure } from '../lib/trpc';
 
@@ -66,7 +66,7 @@ export const huntRouter = router({
 			},
 		),
 
-	getHuntsToday: userProcedure.output(z.int().nonnegative()).query(
+	canJoinHunts: userProcedure.query(
 		async ({
 			ctx: {
 				hunter,
@@ -75,9 +75,10 @@ export const huntRouter = router({
 			},
 		}) => {
 			if (isHuntsDisabled(code, admin)) {
-				return 0;
+				return false;
 			}
-			return await dailyHuntCount(hunter.id);
+
+			return await canJoinNewHunt(hunter.id);
 		},
 	),
 
