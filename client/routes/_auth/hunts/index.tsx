@@ -40,7 +40,7 @@ function RouteComponent() {
 			refetchInterval: 30 * SECOND,
 		});
 
-	const { remainingToday, onJoin, inviteModal } = useAvailableHunt();
+	const { onJoin, inviteModal } = useAvailableHunt();
 
 	const [api, setApi] = useState<CarouselApi>();
 
@@ -62,12 +62,7 @@ function RouteComponent() {
 						<HuntSlide key={hunt.id} hunt={hunt} />
 					))}
 					{availableHunts.map((hunt) => (
-						<HuntSlide
-							key={hunt.id}
-							hunt={hunt}
-							onAcceptHunt={onJoin}
-							remainingHunts={remainingToday}
-						/>
+						<HuntSlide key={hunt.id} hunt={hunt} onAcceptHunt={onJoin} />
 					))}
 					{reviewingHunts.map((hunt) => (
 						<HuntSlide key={hunt.id} hunt={hunt} />

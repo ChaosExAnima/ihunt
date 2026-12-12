@@ -1,6 +1,6 @@
 import {
 	HUNT_INVITE_MINUTES,
-	HUNT_MAX_PER_DAY,
+	HuntStatus,
 	SpotStatus,
 } from '@ihunt/lib/constants';
 import { MINUTE, todayStart } from '@ihunt/lib/formats';
@@ -47,18 +47,36 @@ export async function spotByHunter(hunterId: number, huntId?: number) {
 	return spot;
 }
 
-export async function dailyHuntCount(
+export async function canJoinNewHunt(
 	hunterId: number,
 	date = new Date(todayStart()),
 ) {
 	const spots = await db.huntSpot.findMany({
-		where: { hunterId, updatedAt: { gte: date } },
+		where: {
+			hunterId,
+			updatedAt: { gte: date },
+			status: SpotStatus.Taken,
+		},
 	});
-	const uniqueHuntIds = new Set<number>();
+
 	for (const spot of spots) {
-		uniqueHuntIds.add(spot.huntId);
+		const hunt = await db.hunt.findUniqueOrThrow({
+			where: { id: spot.huntId },
+		});
+
+		if (
+			hunt.status !== HuntStatus.Active &&
+			hunt.status !== HuntStatus.Available
+		) {
+			continue;
+		}
+
+		if (spot.status === SpotStatus.Locked || spot.status === SpotStatus.Taken) {
+			return false;
+		}
 	}
-	return uniqueHuntIds.size;
+
+	return true;
 }
 
 export async function hunterIdsToInvite(huntId: number, hunterIds: number[]) {
@@ -79,8 +97,7 @@ export async function hunterIdsToInvite(huntId: number, hunterIds: number[]) {
 
 	const huntersToInvite = [];
 	for (const hunterId of huntersToCheck) {
-		const huntsToday = await dailyHuntCount(hunterId);
-		if (huntsToday < HUNT_MAX_PER_DAY) {
+		if (await canJoinNewHunt(hunterId)) {
 			huntersToInvite.push(hunterId);
 			if (huntersToInvite.length >= spotsAvailable) {
 				break;

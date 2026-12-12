@@ -28,7 +28,7 @@ function RouteComponent() {
 	const { huntId } = Route.useParams();
 	const { data: hunt } = useQuery(trpc.hunt.getOne.queryOptions({ huntId }));
 
-	const { remainingToday, onJoin, inviteModal } = useAvailableHunt();
+	const { onJoin, inviteModal } = useAvailableHunt();
 
 	if (!hunt) {
 		return <Loading />;
@@ -36,12 +36,7 @@ function RouteComponent() {
 
 	return (
 		<>
-			<HuntDisplay
-				className="h-full grow"
-				hunt={hunt}
-				onAcceptHunt={onJoin}
-				remainingHunts={remainingToday}
-			/>
+			<HuntDisplay className="h-full grow" hunt={hunt} onAcceptHunt={onJoin} />
 			<BackButton />
 			{inviteModal}
 		</>

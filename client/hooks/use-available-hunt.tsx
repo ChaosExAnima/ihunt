@@ -1,5 +1,4 @@
-import { HUNT_MAX_PER_DAY } from '@ihunt/lib/constants';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useState, useCallback } from 'react';
 
 import { HuntInviteModal } from '@/components/hunt/invite-dialog';
@@ -12,17 +11,9 @@ export function useAvailableHunt() {
 	const { mutateAsync } = useMutation(
 		trpc.hunt.join.mutationOptions({
 			onSuccess() {
-				invalidate([
-					trpc.hunt.getHuntsBy.queryKey(),
-					trpc.hunt.getHuntsToday.queryKey(),
-					trpc.invite.pathKey(),
-				]);
+				invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
 			},
 		}),
-	);
-
-	const { data: acceptedToday = 0 } = useQuery(
-		trpc.hunt.getHuntsToday.queryOptions(),
 	);
 
 	const [acceptedHunt, setAcceptedHunt] = useState<{
@@ -57,8 +48,6 @@ export function useAvailableHunt() {
 	) : null;
 
 	return {
-		acceptedToday,
-		remainingToday: HUNT_MAX_PER_DAY - acceptedToday,
 		onJoin: handleAcceptHunt,
 		inviteModal: modal,
 	};
