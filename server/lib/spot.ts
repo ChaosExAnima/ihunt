@@ -1,5 +1,6 @@
 import {
 	HUNT_INVITE_MINUTES,
+	HUNT_MAX_PER_DAY,
 	HuntStatus,
 	SpotStatus,
 } from '@ihunt/lib/constants';
@@ -10,8 +11,14 @@ import { FastifyBaseLogger } from 'fastify';
 import { db, Hunt, Prisma } from './db';
 import { notifyHuntsReload } from './notify';
 
-async function spotsByHunt(huntId: number) {
-	return db.huntSpot.findMany({
+async function spotsByHunt({
+	huntId,
+	trx = db,
+}: {
+	huntId: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	return trx.huntSpot.findMany({
 		where: { huntId },
 		orderBy: { id: 'asc' },
 	});
@@ -32,7 +39,7 @@ export async function spotsFromHunter(
 }
 
 export async function hunterIdsByHunt(huntId: number) {
-	const spots = await spotsByHunt(huntId);
+	const spots = await spotsByHunt({ huntId });
 	const hunterIds = spots
 		.map(({ hunterId }) => hunterId)
 		.filter((hunterId): hunterId is number => !!hunterId);
@@ -40,27 +47,116 @@ export async function hunterIdsByHunt(huntId: number) {
 	return hunterIds;
 }
 
-export async function spotByHunter(hunterId: number, huntId?: number) {
-	const spot = await db.huntSpot.findFirst({
+export async function spotByHunter({
+	hunterId,
+	huntId,
+	trx = db,
+}: {
+	hunterId: number;
+	huntId?: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	const spot = await trx.huntSpot.findFirst({
 		where: { huntId, hunterId },
 	});
 	return spot;
 }
 
-export async function canJoinNewHunt(
-	hunterId: number,
+async function dailyHuntCount({
+	hunterId,
 	date = new Date(todayStart()),
-) {
-	const spots = await db.huntSpot.findMany({
+	omitHuntId,
+	trx = db,
+}: {
+	hunterId: number;
+	date?: Date;
+	omitHuntId?: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	const count = await trx.hunt.count({
+		where: {
+			id: { not: omitHuntId },
+			scheduledAt: { gte: date },
+			status: { notIn: [HuntStatus.Pending, HuntStatus.Cancelled] },
+			spots: { some: { hunterId, status: SpotStatus.Taken } },
+		},
+	});
+
+	return count;
+}
+
+export async function assertCanJoinHunt({
+	huntId,
+	hunterId,
+	date = new Date(todayStart()),
+	trx = db,
+}: {
+	huntId: number;
+	hunterId: number;
+	date?: Date;
+	trx?: Prisma.TransactionClient;
+}) {
+	// Validate the hunt first.
+	const hunt = await trx.hunt.findUniqueOrThrow({ where: { id: huntId } });
+	if (hunt.status !== HuntStatus.Available) {
+		throw new Error('Hunt is not available');
+	}
+
+	// Check the hunter isn't already part of the hunt.
+	const spots = await spotsByHunt({ huntId, trx });
+	let availableSpot = null;
+	for (const spot of spots) {
+		if (spot.hunterId === hunterId) {
+			if (spot.status === SpotStatus.Taken) {
+				throw new Error('Hunter already part of hunt');
+			} else if (spot.status === SpotStatus.Locked) {
+				availableSpot = spot;
+			}
+		} else if (
+			!spot.hunterId &&
+			spot.status === SpotStatus.Empty &&
+			!availableSpot
+		) {
+			availableSpot = spot;
+		}
+	}
+
+	if (!availableSpot) {
+		throw new Error('No available spots');
+	}
+
+	// Validate the hunter hasn't taken two spots already today.
+	const dailyCount = await dailyHuntCount({
+		hunterId,
+		date,
+		omitHuntId: huntId,
+		trx,
+	});
+	if (dailyCount >= HUNT_MAX_PER_DAY) {
+		throw new Error('Exceeded max hunts per day');
+	}
+
+	return availableSpot;
+}
+
+export async function canJoinNewHunt({
+	hunterId,
+	date = new Date(todayStart()),
+	trx = db,
+}: {
+	hunterId: number;
+	date?: Date;
+	trx?: Prisma.TransactionClient;
+}) {
+	const spots = await trx.huntSpot.findMany({
 		where: {
 			hunterId,
 			updatedAt: { gte: date },
-			status: SpotStatus.Taken,
 		},
 	});
 
 	for (const spot of spots) {
-		const hunt = await db.hunt.findUniqueOrThrow({
+		const hunt = await trx.hunt.findUniqueOrThrow({
 			where: { id: spot.huntId },
 		});
 
@@ -79,8 +175,16 @@ export async function canJoinNewHunt(
 	return true;
 }
 
-export async function hunterIdsToInvite(huntId: number, hunterIds: number[]) {
-	const spots = await spotsByHunt(huntId);
+export async function hunterIdsToInvite({
+	huntId,
+	hunterIds,
+	trx = db,
+}: {
+	huntId: number;
+	hunterIds: number[];
+	trx?: Prisma.TransactionClient;
+}) {
+	const spots = await spotsByHunt({ huntId, trx });
 	const huntersToCheck = new Set(hunterIds);
 	let spotsAvailable = 0;
 	for (const spot of spots) {
@@ -97,7 +201,7 @@ export async function hunterIdsToInvite(huntId: number, hunterIds: number[]) {
 
 	const huntersToInvite = [];
 	for (const hunterId of huntersToCheck) {
-		if (await canJoinNewHunt(hunterId)) {
+		if (await canJoinNewHunt({ hunterId, trx })) {
 			huntersToInvite.push(hunterId);
 			if (huntersToInvite.length >= spotsAvailable) {
 				break;
@@ -110,7 +214,7 @@ export async function hunterIdsToInvite(huntId: number, hunterIds: number[]) {
 
 export async function syncSpotsForHunt(hunt: Hunt, logger?: FastifyBaseLogger) {
 	const huntId = hunt.id;
-	const existingSpots = await spotsByHunt(huntId);
+	const existingSpots = await spotsByHunt({ huntId });
 	const spotCount = hunt.maxHunters;
 
 	if (existingSpots.length === spotCount) {
@@ -139,22 +243,29 @@ export async function syncSpotsForHunt(hunt: Hunt, logger?: FastifyBaseLogger) {
 	}
 }
 
-export async function inviteHuntersToSpots(
-	huntId: number,
-	hunterIds: number[],
-	fromHunterId?: number,
-) {
-	const huntersToInvite = await hunterIdsToInvite(
+export async function inviteHuntersToSpots({
+	huntId,
+	hunterIds,
+	fromHunterId,
+	trx = db,
+}: {
+	huntId: number;
+	hunterIds: number[];
+	fromHunterId?: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	const huntersToInvite = await hunterIdsToInvite({
 		huntId,
-		hunterIds.filter((id) => id !== fromHunterId),
-	);
+		hunterIds: hunterIds.filter((id) => id !== fromHunterId),
+		trx,
+	});
 	if (!huntersToInvite.length) {
 		return [];
 	}
 
 	const lockedSpots = [];
 	for (const hunterId of huntersToInvite) {
-		const slot = await lockHuntSpot(huntId, hunterId, fromHunterId);
+		const slot = await lockHuntSpot({ huntId, hunterId, fromHunterId, trx });
 		if (!slot) {
 			break;
 		}
@@ -185,54 +296,27 @@ async function unlockHuntSpots() {
 	return updated.count;
 }
 
-async function findSpotForHunter(huntId: number, hunterId: number) {
-	const spots = await spotsByHunt(huntId);
-
-	// Find the spot for the hunter.
-	let foundSpotId = null;
-	for (const spot of spots) {
-		if (spot.hunterId === hunterId) {
-			// Exit if the spot was already claimed.
-			if (spot.status === SpotStatus.Taken) {
-				return spot.id;
-			}
-			foundSpotId = spot.id;
-			break;
-		} else if (!spot.hunterId) {
-			foundSpotId = spot.id;
-			break;
-		}
-	}
-
-	return foundSpotId;
-}
-
-async function lockHuntSpot(
-	huntId: number,
-	hunterId: number,
-	fromHunterId?: number,
-) {
-	const foundSpotId = await findSpotForHunter(huntId, hunterId);
-	if (!foundSpotId) {
-		return null;
-	}
-
-	const result = await db.huntSpot.update({
-		where: { id: foundSpotId },
-		data: { hunterId, status: SpotStatus.Locked, fromHunterId },
+async function lockHuntSpot({
+	huntId,
+	hunterId,
+	fromHunterId,
+	trx = db,
+}: {
+	huntId: number;
+	hunterId: number;
+	fromHunterId?: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	const spot = await trx.huntSpot.findFirst({
+		where: { huntId, hunterId: null, status: SpotStatus.Empty },
 	});
-	return result;
-}
-
-export async function claimHuntSpot(huntId: number, hunterId: number) {
-	const foundSpotId = await findSpotForHunter(huntId, hunterId);
-	if (!foundSpotId) {
+	if (!spot) {
 		return null;
 	}
 
-	const result = await db.huntSpot.update({
-		where: { id: foundSpotId },
-		data: { hunterId, status: SpotStatus.Taken },
+	const result = await trx.huntSpot.update({
+		where: { id: spot.id, hunterId: null, status: SpotStatus.Empty },
+		data: { hunterId, status: SpotStatus.Locked, fromHunterId },
 	});
 	return result;
 }
@@ -240,6 +324,6 @@ export async function claimHuntSpot(huntId: number, hunterId: number) {
 export async function clearHuntSpot(id: number) {
 	await db.huntSpot.update({
 		where: { id },
-		data: { status: SpotStatus.Empty, hunterId: null },
+		data: { status: SpotStatus.Empty, hunterId: null, fromHunterId: null },
 	});
 }

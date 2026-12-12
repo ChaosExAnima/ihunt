@@ -38,7 +38,7 @@ export const inviteRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx: { hunter }, input: { huntId } }) => {
-			const spot = await spotByHunter(hunter.id, huntId);
+			const spot = await spotByHunter({ hunterId: hunter.id, huntId });
 			if (spot?.status !== SpotStatus.Locked) {
 				return { success: false };
 			}
