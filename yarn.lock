@@ -1726,16 +1726,16 @@ __metadata:
   linkType: hard
 
 "@fontsource-variable/geist-mono@npm:^5.2.7":
-  version: 5.3.0
-  resolution: "@fontsource-variable/geist-mono@npm:5.3.0"
-  checksum: 10c0/21a4097b3ccce08cbc181199f68a9193adc17d997ef8d883eab7565c6d79a82b2f8d7656f32f97b66f1f0b4ebba78a1a822c6318d55e0c5f572d74683ab036ee
+  version: 5.3.1
+  resolution: "@fontsource-variable/geist-mono@npm:5.3.1"
+  checksum: 10c0/cba6ea25010edf12d17ca6a70470b1590589612042ba071d9af31e6af8be071279cdf3dbeaf290a46c0d220e8e31e7f8d6c6b952669abff3affdffa87c9d5ba0
   languageName: node
   linkType: hard
 
 "@fontsource/kanit@npm:^5.2.8":
-  version: 5.3.0
-  resolution: "@fontsource/kanit@npm:5.3.0"
-  checksum: 10c0/834e554cce043992cf2fd348bcd88d4f71be3a80a2b0371d3fe0424733b13a74b62bf4609447aaa530866a585a589c1257100ffc33f0dcd39e9cf23b5067dce7
+  version: 5.3.1
+  resolution: "@fontsource/kanit@npm:5.3.1"
+  checksum: 10c0/b0a1bcec92eeb1c216e82334778808f787f9c5389fb0af377d314defe7a9d4a5e50426f539909a2019a00d0ffec0b1f10203b5cc563b159706c616b28b8989b5
   languageName: node
   linkType: hard
 
