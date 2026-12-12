@@ -24,7 +24,10 @@ export function HuntSpotsDisplay({
 
 function SpotDisplay({ spot }: { spot: SpotSchema }) {
 	const hunterId = spot.state === 'empty' ? null : spot.hunterId;
-	const { data } = useQuery(trpc.hunter.getOne.queryOptions({ hunterId }));
+	const { data } = useQuery({
+		...trpc.hunter.getOne.queryOptions({ hunterId }),
+		enabled: !!hunterId,
+	});
 	switch (spot.state) {
 		case 'empty':
 			return <AvatarEmpty />;
