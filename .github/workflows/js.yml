@@ -1,9 +1,9 @@
-name: build
+name: js
 on: [pull_request]
 
 jobs:
-  build:
-    name: Build
+  js:
+    name: JavaScript tests
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -23,6 +23,15 @@ jobs:
 
       - name: Install dependencies
         run: yarn install
+
+      - name: Generate Prisma types
+        run: yarn build:prisma
+
+      - name: Lint the code
+        run: yarn run lint:all
+
+      - name: Run Vitest
+        run: yarn run test
 
       - name: Build server and client
         run: yarn build && yarn build:client
