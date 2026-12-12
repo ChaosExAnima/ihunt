@@ -8,9 +8,9 @@ import { useInvalidate } from './use-invalidate';
 
 export function useAvailableHunt() {
 	const invalidate = useInvalidate();
-	const { mutateAsync } = useMutation(
+	const { mutate } = useMutation(
 		trpc.hunt.join.mutationOptions({
-			onSuccess() {
+			onSettled() {
 				invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
 			},
 		}),
@@ -23,16 +23,22 @@ export function useAvailableHunt() {
 
 	const handleAcceptHunt = useCallback(
 		(huntId: number) => {
-			void mutateAsync({ huntId }).then(({ invitees = [] }) => {
-				if (invitees.length) {
-					setAcceptedHunt({
-						huntId,
-						inviteeIds: invitees,
-					});
-				}
-			});
+			// Errors are shown by the global mutation handler.
+			mutate(
+				{ huntId },
+				{
+					onSuccess({ invitees = [] }) {
+						if (invitees.length) {
+							setAcceptedHunt({
+								huntId,
+								inviteeIds: invitees,
+							});
+						}
+					},
+				},
+			);
 		},
-		[mutateAsync],
+		[mutate],
 	);
 
 	const handleCloseInviteModal = useCallback(() => {

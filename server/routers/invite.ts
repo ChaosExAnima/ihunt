@@ -8,12 +8,7 @@ import { db } from '../lib/db';
 import { huntersFromGroupId } from '../lib/hunter';
 import { inviteHunters } from '../lib/invite';
 import { outputHuntSpotsSchema } from '../lib/schema';
-import {
-	clearHuntSpot,
-	spotByHunter,
-	spotsByHunter,
-	spotsFromHunter,
-} from '../lib/spot';
+import { spotsByHunter, spotsFromHunter } from '../lib/spot';
 import { adminProcedure, router, userProcedure } from '../lib/trpc';
 
 export const inviteRouter = router({
@@ -29,23 +24,6 @@ export const inviteRouter = router({
 			const sent = await spotsFromHunter(hunter.id);
 
 			return { received, sent };
-		}),
-
-	rejectInvite: userProcedure
-		.input(
-			z.object({
-				huntId: idSchemaCoerce,
-			}),
-		)
-		.mutation(async ({ ctx: { hunter }, input: { huntId } }) => {
-			const spot = await spotByHunter({ hunterId: hunter.id, huntId });
-			if (spot?.status !== SpotStatus.Locked) {
-				return { success: false };
-			}
-
-			await clearHuntSpot(spot.id, hunter.id);
-
-			return { success: true };
 		}),
 
 	sendInvitesToHunters: userProcedure

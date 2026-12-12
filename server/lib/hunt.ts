@@ -1,12 +1,12 @@
 import {
+	HUNT_ACTIVE_END_MINUTES,
 	HUNT_LOCKDOWN_MINUTES,
 	HUNTER_LOW_RATING,
 	HUNTER_TOP_MIN_RATING,
 	HuntStatus,
 	SpotStatus,
 } from '@ihunt/lib/constants';
-import { MINUTE } from '@ihunt/lib/formats';
-import { notifyEventSchema } from '@ihunt/lib/schemas';
+import { isScheduleLockedDown, MINUTE } from '@ihunt/lib/formats';
 import { clamp, extractIds } from '@ihunt/lib/utils';
 import { TRPCError } from '@trpc/server';
 import { FastifyBaseLogger } from 'fastify';
@@ -52,12 +52,10 @@ export function calculateNewRating({
 }
 
 export function huntInLockdown(hunt: Hunt) {
-	const lockdownTime = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
 	return (
 		(hunt.status === HuntStatus.Available ||
 			hunt.status === HuntStatus.Active) &&
-		hunt.scheduledAt &&
-		hunt.scheduledAt.getTime() <= lockdownTime
+		isScheduleLockedDown(hunt.scheduledAt)
 	);
 }
 
@@ -78,7 +76,7 @@ export async function onHuntInterval(logger?: FastifyBaseLogger) {
 }
 
 async function lockdownHunts(logger?: FastifyBaseLogger) {
-	const lockdownTime = new Date(Date.now() - MINUTE * HUNT_LOCKDOWN_MINUTES);
+	const lockdownTime = new Date(Date.now() + MINUTE * HUNT_LOCKDOWN_MINUTES);
 	const upcomingHunts = await db.hunt.findMany({
 		where: {
 			scheduledAt: { lte: lockdownTime },
@@ -121,19 +119,19 @@ async function lockdownHunts(logger?: FastifyBaseLogger) {
 				const notifications = await db.notification.findMany({
 					where: {
 						type: 'hunt-starting',
-						hunterId: hunt.id,
+						hunterId: hunter.id,
 					},
 				});
-				const notification = notifications.filter(
-					({ hunterId, event: rawEvent }) => {
-						if (typeof rawEvent !== 'string') {
-							return false;
-						}
-						const event = notifyEventSchema.parse(JSON.parse(rawEvent));
-						return hunter.id === hunterId && event.huntId === hunt.id;
-					},
-				);
-				if (notification) {
+				const existing = notifications.filter(({ event }) => {
+					// Stored events omit the type and are saved as JSON objects.
+					return (
+						typeof event === 'object' &&
+						event !== null &&
+						'huntId' in event &&
+						event.huntId === hunt.id
+					);
+				});
+				if (existing.length > 0) {
 					continue;
 				}
 				await notifyHunter({
@@ -150,7 +148,7 @@ async function lockdownHunts(logger?: FastifyBaseLogger) {
 }
 
 async function endActiveHunts(logger?: FastifyBaseLogger) {
-	const endTime = new Date(Date.now() + MINUTE * HUNT_LOCKDOWN_MINUTES);
+	const endTime = new Date(Date.now() - MINUTE * HUNT_ACTIVE_END_MINUTES);
 	const upcomingHunts = await db.hunt.updateManyAndReturn({
 		select: { id: true },
 		data: { status: HuntStatus.Reviewing },
@@ -163,9 +161,7 @@ async function endActiveHunts(logger?: FastifyBaseLogger) {
 	});
 
 	if (upcomingHunts.length > 0) {
-		logger?.info(
-			`Ended hunts: ${upcomingHunts.map(({ id }) => id).join(', ')}`,
-		);
+		logger?.info(`Ended hunts: ${extractIds(upcomingHunts).join(', ')}`);
 	}
 }
 

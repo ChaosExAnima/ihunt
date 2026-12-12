@@ -66,21 +66,27 @@ export const huntRouter = router({
 			},
 		),
 
-	canJoinHunts: userProcedure.query(
-		async ({
-			ctx: {
-				hunter,
-				user: { code },
-				admin,
-			},
-		}) => {
-			if (isHuntsDisabled(code, admin)) {
-				return false;
-			}
+	canJoinHunts: userProcedure
+		.input(z.object({ huntId: idSchemaCoerce.optional() }).optional())
+		.query(
+			async ({
+				ctx: {
+					hunter,
+					user: { code },
+					admin,
+				},
+				input,
+			}) => {
+				if (isHuntsDisabled(code, admin)) {
+					return false;
+				}
 
-			return await canJoinNewHunt({ hunterId: hunter.id });
-		},
-	),
+				return await canJoinNewHunt({
+					hunterId: hunter.id,
+					omitHuntId: input?.huntId,
+				});
+			},
+		),
 
 	getOne: userProcedure
 		.input(
@@ -224,22 +230,50 @@ export const huntRouter = router({
 			const hunt = await db.hunt.findUniqueOrThrow({
 				where: { id: huntId },
 			});
-			if (hunt.status !== HuntStatus.Available || huntInLockdown(hunt)) {
-				throw new TRPCError({
-					code: 'FORBIDDEN',
-					message: 'Cannot leave hunt',
-				});
-			}
 
-			const existingSpot = await spotByHunter({ hunterId: hunter.id, huntId });
-			if (!existingSpot) {
-				throw new TRPCError({
-					code: 'BAD_REQUEST',
-					message: 'Hunter not part of hunt',
+			// Handles both leaving a hunt and declining an invite.
+			await db.$transaction(async (trx) => {
+				// Takes a row lock on the hunter until the transaction ends.
+				await trx.hunter.update({
+					where: { id: hunter.id },
+					data: { id: hunter.id },
 				});
-			}
 
-			await clearHuntSpot(existingSpot.id, hunter.id);
+				const existingSpot = await spotByHunter({
+					hunterId: hunter.id,
+					huntId,
+					trx,
+				});
+				if (!existingSpot) {
+					throw new TRPCError({
+						code: 'BAD_REQUEST',
+						message: 'Hunter not part of hunt',
+					});
+				}
+
+				// Declining an invite is always allowed, leaving is not.
+				if (
+					existingSpot.status === SpotStatus.Taken &&
+					(hunt.status !== HuntStatus.Available || huntInLockdown(hunt))
+				) {
+					throw new TRPCError({
+						code: 'FORBIDDEN',
+						message: 'Cannot leave hunt',
+					});
+				}
+
+				const cleared = await clearHuntSpot({
+					id: existingSpot.id,
+					hunterId: hunter.id,
+					trx,
+				});
+				if (cleared !== 1) {
+					throw new TRPCError({
+						code: 'CONFLICT',
+						message: 'Spot has changed',
+					});
+				}
+			});
 
 			log.info(`${hunt.name} canceled hunt with ID ${huntId}`);
 			notifyHuntsReload();

@@ -1,4 +1,4 @@
-import { Currency, Locale } from './constants';
+import { Currency, HUNT_LOCKDOWN_MINUTES, Locale } from './constants';
 
 // Dates and times
 export const SECOND = 1000;
@@ -6,6 +6,14 @@ export const MINUTE = SECOND * 60;
 export const HOUR = MINUTE * 60;
 export const DAY = HOUR * 24;
 export const OLD = DAY * 7;
+
+// Lockdown starts before the scheduled time of a hunt.
+export function isScheduleLockedDown(scheduledAt?: Date | null) {
+	return (
+		!!scheduledAt &&
+		scheduledAt.getTime() <= Date.now() + HUNT_LOCKDOWN_MINUTES * MINUTE
+	);
+}
 
 export const currencyFormatter = new Intl.NumberFormat(Locale, {
 	currency: Currency,

@@ -1,14 +1,20 @@
 import {
 	HUNT_INVITE_MINUTES,
-	HUNT_LOCKDOWN_MINUTES,
 	HUNT_MAX_DANGER,
 	SpotStatus,
 } from '@ihunt/lib/constants';
-import { MINUTE, SECOND } from '@ihunt/lib/formats';
+import { isScheduleLockedDown, MINUTE, SECOND } from '@ihunt/lib/formats';
 import { SpotLockedSchema } from '@ihunt/lib/schemas';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleCheckBig, X } from 'lucide-react';
-import { useCallback, useId, useMemo, useState } from 'react';
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 
 import { useHunterId } from '@/hooks/use-hunter';
 import { useIntervalState } from '@/hooks/use-interval';
@@ -29,7 +35,7 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 		(spot) => spot.state === SpotStatus.Empty,
 	).length;
 	const { data: canJoinAnyHunt = false } = useQuery(
-		trpc.hunt.canJoinHunts.queryOptions(),
+		trpc.hunt.canJoinHunts.queryOptions({ huntId }),
 	);
 
 	const currentHunterId = useHunterId();
@@ -42,7 +48,30 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 			currentHunterId === spot.hunterId && spot.state === SpotStatus.Taken,
 	);
 
-	const canJoinHunt = canJoinAnyHunt && openSpots > 0;
+	// An invited hunter can always respond to their own invite.
+	const canJoinHunt = !!inviteSpot || (canJoinAnyHunt && openSpots > 0);
+
+	const checkInviteExpired = useCallback(
+		() =>
+			!!inviteSpot &&
+			Date.now() - inviteSpot.updatedAt.getTime() >=
+				HUNT_INVITE_MINUTES * MINUTE,
+		[inviteSpot],
+	);
+	const inviteExpired = useIntervalState({
+		cb: checkInviteExpired,
+		initial: checkInviteExpired(),
+		interval: 5 * SECOND,
+	});
+
+	const checkLockedDown = useCallback(
+		() => isScheduleLockedDown(hunt.scheduledAt),
+		[hunt.scheduledAt],
+	);
+	const isLockedDown = useIntervalState({
+		cb: checkLockedDown,
+		initial: checkLockedDown(),
+	});
 
 	// Handlers
 	const invalidate = useInvalidate();
@@ -51,24 +80,30 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 		invalidate(trpc.hunt.pathKey());
 	}, [huntId, onAcceptHunt, invalidate]);
 
-	const { mutate: rejectInvite } = useMutation(
-		trpc.invite.rejectInvite.mutationOptions({
-			onSuccess() {
-				invalidate(trpc.hunt.pathKey());
+	const { mutate: leaveHunt, isPending: isLeaving } = useMutation(
+		trpc.hunt.leave.mutationOptions({
+			onSettled() {
+				invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
 			},
 		}),
 	);
-	const handleReject = useCallback(() => {
-		rejectInvite({ huntId });
-	}, [huntId, rejectInvite]);
+	const handleLeave = useCallback(() => {
+		leaveHunt({ huntId });
+	}, [huntId, leaveHunt]);
 
 	if (hasAccepted) {
 		return (
 			<HuntBase {...props}>
+				{isLockedDown && (
+					<p className="text-center">
+						This hunt is starting soon, so you can&apos;t leave it.
+					</p>
+				)}
 				<div className="flex justify-center gap-2">
 					<Button
 						className="rounded-full font-bold"
-						onClick={handleAccept}
+						disabled={isLeaving || isLockedDown}
+						onClick={handleLeave}
 						variant="destructive"
 					>
 						<X />
@@ -104,13 +139,15 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 			<div className="flex justify-center gap-2">
 				<HuntJoinButton
 					danger={danger}
+					disabled={inviteExpired}
 					onAccept={handleAccept}
 					scheduledAt={hunt.scheduledAt}
 				/>
 				{inviteSpot && (
 					<Button
 						className="rounded-full font-bold"
-						onClick={handleReject}
+						disabled={isLeaving}
+						onClick={handleLeave}
 						variant="destructive"
 					>
 						<X />
@@ -124,21 +161,31 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 
 function HuntInvitePending({ spot }: { spot: SpotLockedSchema }) {
 	const invalidate = useInvalidate();
-	const calculateRemainingTime = useCallback(() => {
-		const minutes = Math.ceil(
-			HUNT_INVITE_MINUTES - (Date.now() - spot.updatedAt.getTime()) / MINUTE,
-		);
-		if (minutes > 0) {
-			return minutes;
-		}
-		invalidate(trpc.hunt.getHuntsBy.queryKey());
-		return 0;
-	}, [spot, invalidate]);
+	const calculateRemainingTime = useCallback(
+		() =>
+			Math.max(
+				0,
+				Math.ceil(
+					HUNT_INVITE_MINUTES -
+						(Date.now() - spot.updatedAt.getTime()) / MINUTE,
+				),
+			),
+		[spot],
+	);
 	const remainingTime = useIntervalState({
 		cb: calculateRemainingTime,
-		initial: 0,
-		interval: 20 * SECOND,
+		initial: calculateRemainingTime(),
+		interval: 5 * SECOND,
 	});
+
+	// Refresh once when the invite expires.
+	const refreshed = useRef(false);
+	useEffect(() => {
+		if (remainingTime === 0 && !refreshed.current) {
+			refreshed.current = true;
+			invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
+		}
+	}, [remainingTime, invalidate]);
 
 	let label = `${remainingTime} minutes`;
 	if (remainingTime === 1) {
@@ -158,18 +205,19 @@ function HuntInvitePending({ spot }: { spot: SpotLockedSchema }) {
 
 function HuntJoinButton({
 	danger,
+	disabled,
 	onAccept,
 	scheduledAt,
 }: {
 	danger: number;
+	disabled?: boolean;
 	onAccept: () => void;
 	scheduledAt: Date | null;
 }) {
-	const checkLockedDown = useCallback(() => {
-		const ts = scheduledAt?.getTime();
-		const lockdownTS = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
-		return !!ts && ts <= lockdownTS;
-	}, [scheduledAt]);
+	const checkLockedDown = useCallback(
+		() => isScheduleLockedDown(scheduledAt),
+		[scheduledAt],
+	);
 	const isLockedDown = useIntervalState({
 		cb: checkLockedDown,
 		initial: checkLockedDown(),
@@ -194,6 +242,7 @@ function HuntJoinButton({
 					<Button
 						aria-controls={id}
 						className="rounded-full font-bold"
+						disabled={disabled}
 						variant="success"
 					>
 						<CircleCheckBig aria-label="Accept hunt" strokeWidth="3" />
@@ -201,7 +250,7 @@ function HuntJoinButton({
 					</Button>
 				),
 			}) satisfies ConfirmDialogProps,
-		[handleAccept, id],
+		[disabled, handleAccept, id],
 	);
 
 	if (isLockedDown && !acceptedLockDown) {
@@ -240,6 +289,7 @@ function HuntJoinButton({
 	return (
 		<Button
 			className="rounded-full font-bold"
+			disabled={disabled}
 			onClick={handleAccept}
 			variant="success"
 		>

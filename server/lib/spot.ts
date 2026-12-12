@@ -120,6 +120,13 @@ export async function assertCanJoinHunt({
 					message: 'Hunter already part of hunt',
 				});
 			} else if (spot.status === SpotStatus.Locked) {
+				const inviteExpiry = Date.now() - HUNT_INVITE_MINUTES * MINUTE;
+				if (spot.updatedAt.getTime() < inviteExpiry) {
+					throw new TRPCError({
+						code: 'FORBIDDEN',
+						message: 'Invite has expired',
+					});
+				}
 				availableSpot = spot;
 			}
 		} else if (
@@ -287,7 +294,12 @@ export async function inviteHuntersToSpots({
 
 	const lockedSpots = [];
 	for (const hunterId of huntersToInvite) {
-		const slot = await lockHuntSpot({ huntId, hunterId, fromHunterId, trx });
+		const slot = await lockHuntSpot({
+			huntId,
+			hunterId,
+			fromHunterId,
+			trx,
+		});
 		if (!slot) {
 			break;
 		}
@@ -353,11 +365,19 @@ async function lockHuntSpot({
 }
 
 /**
- * Clears a spot. Pass the expected hunter so a stale request can't clear a
- * spot that has since been given to someone else.
+ * Clears a spot. The expected hunter is required so a stale request can't
+ * clear a spot that has since been given to someone else.
  */
-export async function clearHuntSpot(id: number, hunterId?: number) {
-	const result = await db.huntSpot.updateMany({
+export async function clearHuntSpot({
+	id,
+	hunterId,
+	trx = db,
+}: {
+	id: number;
+	hunterId: number;
+	trx?: Prisma.TransactionClient;
+}) {
+	const result = await trx.huntSpot.updateMany({
 		where: { id, hunterId },
 		data: { status: SpotStatus.Empty, hunterId: null, fromHunterId: null },
 	});
