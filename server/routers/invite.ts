@@ -43,7 +43,7 @@ export const inviteRouter = router({
 				return { success: false };
 			}
 
-			await clearHuntSpot(spot.id);
+			await clearHuntSpot(spot.id, hunter.id);
 
 			return { success: true };
 		}),

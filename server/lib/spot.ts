@@ -6,6 +6,7 @@ import {
 } from '@ihunt/lib/constants';
 import { MINUTE, todayStart } from '@ihunt/lib/formats';
 import { extractIds } from '@ihunt/lib/utils';
+import { TRPCError } from '@trpc/server';
 import { FastifyBaseLogger } from 'fastify';
 
 import { db, Hunt, Prisma } from './db';
@@ -73,10 +74,13 @@ async function dailyHuntCount({
 	omitHuntId?: number;
 	trx?: Prisma.TransactionClient;
 }) {
+	const dayEnd = new Date(date);
+	dayEnd.setDate(dayEnd.getDate() + 1);
+
 	const count = await trx.hunt.count({
 		where: {
 			id: { not: omitHuntId },
-			scheduledAt: { gte: date },
+			scheduledAt: { gte: date, lt: dayEnd },
 			status: { notIn: [HuntStatus.Pending, HuntStatus.Cancelled] },
 			spots: { some: { hunterId, status: SpotStatus.Taken } },
 		},
@@ -99,7 +103,10 @@ export async function assertCanJoinHunt({
 	// Validate the hunt first.
 	const hunt = await trx.hunt.findUniqueOrThrow({ where: { id: huntId } });
 	if (hunt.status !== HuntStatus.Available) {
-		throw new Error('Hunt is not available');
+		throw new TRPCError({
+			code: 'FORBIDDEN',
+			message: 'Hunt is not available',
+		});
 	}
 
 	// Check the hunter isn't already part of the hunt.
@@ -108,7 +115,10 @@ export async function assertCanJoinHunt({
 	for (const spot of spots) {
 		if (spot.hunterId === hunterId) {
 			if (spot.status === SpotStatus.Taken) {
-				throw new Error('Hunter already part of hunt');
+				throw new TRPCError({
+					code: 'BAD_REQUEST',
+					message: 'Hunter already part of hunt',
+				});
 			} else if (spot.status === SpotStatus.Locked) {
 				availableSpot = spot;
 			}
@@ -122,18 +132,34 @@ export async function assertCanJoinHunt({
 	}
 
 	if (!availableSpot) {
-		throw new Error('No available spots');
+		throw new TRPCError({
+			code: 'FORBIDDEN',
+			message: 'Hunt is already full',
+		});
 	}
 
-	// Validate the hunter hasn't taken two spots already today.
+	// Only one active or available hunt at a time.
+	if (!(await canJoinNewHunt({ hunterId, omitHuntId: huntId, trx }))) {
+		throw new TRPCError({
+			code: 'FORBIDDEN',
+			message: 'Cannot join more than one hunt at a time',
+		});
+	}
+
+	// Validate the hunter hasn't taken two spots on the hunt's day already.
+	const dayStart = new Date(hunt.scheduledAt ?? date);
+	dayStart.setHours(0, 0, 0, 0);
 	const dailyCount = await dailyHuntCount({
 		hunterId,
-		date,
+		date: dayStart,
 		omitHuntId: huntId,
 		trx,
 	});
 	if (dailyCount >= HUNT_MAX_PER_DAY) {
-		throw new Error('Exceeded max hunts per day');
+		throw new TRPCError({
+			code: 'FORBIDDEN',
+			message: 'Exceeded max hunts per day',
+		});
 	}
 
 	return availableSpot;
@@ -141,38 +167,27 @@ export async function assertCanJoinHunt({
 
 export async function canJoinNewHunt({
 	hunterId,
-	date = new Date(todayStart()),
+	omitHuntId,
 	trx = db,
 }: {
 	hunterId: number;
-	date?: Date;
+	omitHuntId?: number;
 	trx?: Prisma.TransactionClient;
 }) {
-	const spots = await trx.huntSpot.findMany({
+	const count = await trx.hunt.count({
 		where: {
-			hunterId,
-			updatedAt: { gte: date },
+			id: { not: omitHuntId },
+			status: { in: [HuntStatus.Active, HuntStatus.Available] },
+			spots: {
+				some: {
+					hunterId,
+					status: { in: [SpotStatus.Locked, SpotStatus.Taken] },
+				},
+			},
 		},
 	});
 
-	for (const spot of spots) {
-		const hunt = await trx.hunt.findUniqueOrThrow({
-			where: { id: spot.huntId },
-		});
-
-		if (
-			hunt.status !== HuntStatus.Active &&
-			hunt.status !== HuntStatus.Available
-		) {
-			continue;
-		}
-
-		if (spot.status === SpotStatus.Locked || spot.status === SpotStatus.Taken) {
-			return false;
-		}
-	}
-
-	return true;
+	return count === 0;
 }
 
 export async function hunterIdsToInvite({
@@ -254,9 +269,16 @@ export async function inviteHuntersToSpots({
 	fromHunterId?: number;
 	trx?: Prisma.TransactionClient;
 }) {
+	const candidateIds = hunterIds.filter((id) => id !== fromHunterId);
+
+	// Lock invitees in a consistent order so they can't join elsewhere mid-invite.
+	for (const id of [...new Set(candidateIds)].sort((a, b) => a - b)) {
+		await trx.hunter.updateMany({ where: { id }, data: { id } });
+	}
+
 	const huntersToInvite = await hunterIdsToInvite({
 		huntId,
-		hunterIds: hunterIds.filter((id) => id !== fromHunterId),
+		hunterIds: candidateIds,
 		trx,
 	});
 	if (!huntersToInvite.length) {
@@ -314,16 +336,30 @@ async function lockHuntSpot({
 		return null;
 	}
 
-	const result = await trx.huntSpot.update({
+	// Conditional write so a concurrent claim isn't overwritten.
+	const result = await trx.huntSpot.updateMany({
 		where: { id: spot.id, hunterId: null, status: SpotStatus.Empty },
 		data: { hunterId, status: SpotStatus.Locked, fromHunterId },
 	});
-	return result;
+	if (result.count !== 1) {
+		return null;
+	}
+	return {
+		...spot,
+		hunterId,
+		status: SpotStatus.Locked,
+		fromHunterId: fromHunterId ?? null,
+	};
 }
 
-export async function clearHuntSpot(id: number) {
-	await db.huntSpot.update({
-		where: { id },
+/**
+ * Clears a spot. Pass the expected hunter so a stale request can't clear a
+ * spot that has since been given to someone else.
+ */
+export async function clearHuntSpot(id: number, hunterId?: number) {
+	const result = await db.huntSpot.updateMany({
+		where: { id, hunterId },
 		data: { status: SpotStatus.Empty, hunterId: null, fromHunterId: null },
 	});
+	return result.count;
 }

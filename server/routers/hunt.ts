@@ -146,7 +146,7 @@ export const huntRouter = router({
 				});
 
 				const spot = await assertCanJoinHunt({ huntId, hunterId, trx });
-				await trx.huntSpot.update({
+				const result = await trx.huntSpot.updateMany({
 					where: {
 						id: spot.id,
 						OR: [
@@ -156,6 +156,12 @@ export const huntRouter = router({
 					},
 					data: { hunterId, status: SpotStatus.Taken },
 				});
+				if (result.count !== 1) {
+					throw new TRPCError({
+						code: 'CONFLICT',
+						message: 'Spot is no longer available',
+					});
+				}
 
 				return spot;
 			});
@@ -233,7 +239,7 @@ export const huntRouter = router({
 				});
 			}
 
-			await clearHuntSpot(existingSpot.id);
+			await clearHuntSpot(existingSpot.id, hunter.id);
 
 			log.info(`${hunt.name} canceled hunt with ID ${huntId}`);
 			notifyHuntsReload();
