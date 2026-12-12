@@ -32,3 +32,6 @@ ihunt.code-workspace
 data
 *.csv
 /*.sql
+
+# testing
+.vitest/

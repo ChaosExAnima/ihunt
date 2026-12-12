@@ -26,6 +26,7 @@
 		"typecheck": "yarn workspaces foreach --all --parallel run typecheck",
 		"fmt": "oxfmt",
 		"fmt:check": "oxfmt --check",
+		"test": "yarn vitest",
 		"prepare": "husky",
 		"docker:prod": "docker compose -f config/docker-compose.prod.yml --project-directory=."
 	},
@@ -40,7 +41,8 @@
 		"oxlint-tsgolint": "^7.0.0",
 		"tsx": "^4.21.0",
 		"typescript": "^7.0.2",
-		"typescript-eslint": "^8.58.0"
+		"typescript-eslint": "^8.58.0",
+		"vitest": "^5.1.2"
 	},
 	"lint-staged": {
 		"!(*gen).{js,jsx,ts,tsx}": [
