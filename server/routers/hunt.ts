@@ -42,7 +42,10 @@ export const huntRouter = router({
 					admin,
 				},
 			}) => {
-				if (!admin && (status === 'cancelled' || status === 'pending')) {
+				if (
+					!admin &&
+					(status === 'cancelled' || status === 'pending')
+				) {
 					throw new TRPCError({ code: 'FORBIDDEN' });
 				}
 
@@ -53,7 +56,10 @@ export const huntRouter = router({
 				const hunts = await db.hunt.findMany({
 					where: {
 						status,
-						spots: status !== 'available' ? { some: { hunterId } } : undefined,
+						spots:
+							status !== 'available'
+								? { some: { hunterId } }
+								: undefined,
 					},
 					include: huntDisplayInclude,
 					orderBy: { scheduledAt: 'desc' },
@@ -199,7 +205,9 @@ export const huntRouter = router({
 			// Get group hunter IDs that can be invited to the hunt.
 			let invitees: number[] = [];
 			if (currentHunter.groupId) {
-				const groupHunters = await huntersFromGroupId(currentHunter.groupId);
+				const groupHunters = await huntersFromGroupId(
+					currentHunter.groupId,
+				);
 				const groupHunterIds = extractIds(groupHunters);
 
 				invitees = await hunterIdsToInvite({
@@ -254,7 +262,8 @@ export const huntRouter = router({
 				// Declining an invite is always allowed, leaving is not.
 				if (
 					existingSpot.status === SpotStatus.Taken &&
-					(hunt.status !== HuntStatus.Available || huntInLockdown(hunt))
+					(hunt.status !== HuntStatus.Available ||
+						huntInLockdown(hunt))
 				) {
 					throw new TRPCError({
 						code: 'FORBIDDEN',

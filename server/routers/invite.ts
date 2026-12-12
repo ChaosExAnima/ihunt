@@ -38,7 +38,11 @@ export const inviteRouter = router({
 				ctx: { hunter: currentHunter },
 				input: { huntId, hunterIds },
 			}) => {
-				const spots = await inviteHunters(huntId, hunterIds, currentHunter);
+				const spots = await inviteHunters(
+					huntId,
+					hunterIds,
+					currentHunter,
+				);
 
 				return { count: spots.length };
 			},
@@ -50,19 +54,27 @@ export const inviteRouter = router({
 				huntId: idSchemaCoerce,
 			}),
 		)
-		.mutation(async ({ ctx: { hunter: currentHunter }, input: { huntId } }) => {
-			if (!currentHunter.groupId) {
-				throw new TRPCError({
-					code: 'FORBIDDEN',
-					message: 'You are not in a group',
-				});
-			}
+		.mutation(
+			async ({ ctx: { hunter: currentHunter }, input: { huntId } }) => {
+				if (!currentHunter.groupId) {
+					throw new TRPCError({
+						code: 'FORBIDDEN',
+						message: 'You are not in a group',
+					});
+				}
 
-			const groupHunters = await huntersFromGroupId(currentHunter.groupId);
-			const hunterIds = extractIds(groupHunters);
-			const spots = await inviteHunters(huntId, hunterIds, currentHunter);
-			return { count: spots.length };
-		}),
+				const groupHunters = await huntersFromGroupId(
+					currentHunter.groupId,
+				);
+				const hunterIds = extractIds(groupHunters);
+				const spots = await inviteHunters(
+					huntId,
+					hunterIds,
+					currentHunter,
+				);
+				return { count: spots.length };
+			},
+		),
 
 	resetInvites: adminProcedure
 		.input(

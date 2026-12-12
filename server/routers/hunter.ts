@@ -57,33 +57,35 @@ export const hunterRouter = router({
 			};
 		}),
 
-	getMany: debugProcedure.query(async ({ ctx: { hunter: currentHunter } }) => {
-		const hunters = await db.hunter.findMany({
-			orderBy: {
-				handle: 'asc',
-			},
-			where: {
-				alive: true,
-				userId: {
-					not: null,
+	getMany: debugProcedure.query(
+		async ({ ctx: { hunter: currentHunter } }) => {
+			const hunters = await db.hunter.findMany({
+				orderBy: {
+					handle: 'asc',
 				},
-			},
-		});
+				where: {
+					alive: true,
+					userId: {
+						not: null,
+					},
+				},
+			});
 
-		if (config.adminHunterId) {
-			hunters.push(
-				await db.hunter.findUniqueOrThrow({
-					where: { id: config.adminHunterId },
-				}),
-			);
-		}
+			if (config.adminHunterId) {
+				hunters.push(
+					await db.hunter.findUniqueOrThrow({
+						where: { id: config.adminHunterId },
+					}),
+				);
+			}
 
-		return hunters.map(({ handle, id }) => ({
-			handle,
-			id,
-			me: id === currentHunter?.id,
-		}));
-	}),
+			return hunters.map(({ handle, id }) => ({
+				handle,
+				id,
+				me: id === currentHunter?.id,
+			}));
+		},
+	),
 
 	getList: userProcedure.output(hunterSchema.array()).query(async () => {
 		return db.hunter.findMany({
@@ -111,7 +113,9 @@ export const hunterRouter = router({
 			hunterSchema.extend({
 				alive: z.boolean(),
 				groupId: idSchemaCoerce.nullish(),
-				hunts: outputHuntSchema.omit({ photos: true, spots: true }).array(),
+				hunts: outputHuntSchema
+					.omit({ photos: true, spots: true })
+					.array(),
 			}),
 		)
 		.query(async ({ input: { hunterId: id } }) => {

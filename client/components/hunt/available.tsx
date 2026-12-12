@@ -41,11 +41,13 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 	const currentHunterId = useHunterId();
 	const inviteSpot = spots.find(
 		(spot): spot is SpotLockedSchema =>
-			currentHunterId === spot.hunterId && spot.state === SpotStatus.Locked,
+			currentHunterId === spot.hunterId &&
+			spot.state === SpotStatus.Locked,
 	);
 	const hasAccepted = spots.find(
 		(spot) =>
-			currentHunterId === spot.hunterId && spot.state === SpotStatus.Taken,
+			currentHunterId === spot.hunterId &&
+			spot.state === SpotStatus.Taken,
 	);
 
 	// An invited hunter can always respond to their own invite.
@@ -117,14 +119,19 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 	if (!canJoinHunt) {
 		return (
 			<HuntBase {...props}>
-				{openSpots === 0 && <p className="text-center">No spots left</p>}
+				{openSpots === 0 && (
+					<p className="text-center">No spots left</p>
+				)}
 				{!canJoinAnyHunt && (
 					<p className="text-center">Only one hunt at a time</p>
 				)}
 
 				<div className="flex justify-center gap-2">
 					<Button className="rounded-full font-bold" disabled>
-						<CircleCheckBig aria-label="Accept hunt" strokeWidth="3" />
+						<CircleCheckBig
+							aria-label="Accept hunt"
+							strokeWidth="3"
+						/>
 						Join hunt
 					</Button>
 				</div>
@@ -245,7 +252,10 @@ function HuntJoinButton({
 						disabled={disabled}
 						variant="success"
 					>
-						<CircleCheckBig aria-label="Accept hunt" strokeWidth="3" />
+						<CircleCheckBig
+							aria-label="Accept hunt"
+							strokeWidth="3"
+						/>
 						Accept
 					</Button>
 				),
@@ -256,8 +266,8 @@ function HuntJoinButton({
 	if (isLockedDown && !acceptedLockDown) {
 		return (
 			<ConfirmDialog {...dialogProps} title="Confirm joining hunt">
-				Because this hunt is happening soon, once you accept this hunt you{' '}
-				<strong>cannot</strong> cancel.
+				Because this hunt is happening soon, once you accept this hunt
+				you <strong>cannot</strong> cancel.
 			</ConfirmDialog>
 		);
 	}
@@ -271,16 +281,18 @@ function HuntJoinButton({
 				noDescription
 			>
 				<p>
-					This hunt is marked at the <strong>highest danger rating</strong>.
-					Please confirm you understand and accept the risks.
+					This hunt is marked at the{' '}
+					<strong>highest danger rating</strong>. Please confirm you
+					understand and accept the risks.
 				</p>
 				<p className="text-muted mt-4 text-sm">
-					By accepting this hunt, you agree that iHunt is not liable nor is able
-					to provide support for any events which occur as a result of accepting
-					this contract, including but not limited to: injury, maiming, death,
-					murder, property damage, theft, breaking and entering, and grave
-					desecration. You also understand that if this hunt is not completed
-					iHunt may at their discretion terminate your account for inactivity.
+					By accepting this hunt, you agree that iHunt is not liable
+					nor is able to provide support for any events which occur as
+					a result of accepting this contract, including but not
+					limited to: injury, maiming, death, murder, property damage,
+					theft, breaking and entering, and grave desecration. You
+					also understand that if this hunt is not completed iHunt may
+					at their discretion terminate your account for inactivity.
 				</p>
 			</ConfirmDialog>
 		);

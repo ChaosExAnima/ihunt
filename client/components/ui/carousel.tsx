@@ -129,7 +129,8 @@ const Carousel = React.forwardRef<
 					carouselRef,
 					opts,
 					orientation:
-						orientation || (opts?.axis === 'y' ? 'vertical' : 'horizontal'),
+						orientation ||
+						(opts?.axis === 'y' ? 'vertical' : 'horizontal'),
 					scrollNext,
 					scrollPrev,
 				}}

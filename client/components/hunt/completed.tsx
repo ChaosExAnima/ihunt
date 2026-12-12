@@ -18,12 +18,15 @@ export function HuntDisplayCompleted({
 			)}
 			{hunt.status === 'reviewing' && (
 				<p className="text-muted">
-					Client is reviewing the results and will rate your hunt soon.
+					Client is reviewing the results and will rate your hunt
+					soon.
 				</p>
 			)}
 			{hunt.comment && (
 				<>
-					<p className="text-muted">Here's what your client had to say:</p>
+					<p className="text-muted">
+						Here's what your client had to say:
+					</p>
 					<blockquote>
 						<Rating max={5} rating={hunt.rating} size="1em" />
 						{hunt.comment
