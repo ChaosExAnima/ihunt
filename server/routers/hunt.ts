@@ -1,5 +1,5 @@
-import { HuntStatus } from '@ihunt/lib/constants';
-import { huntStatus, idSchemaCoerce, posIntSchema } from '@ihunt/lib/schemas';
+import { HuntStatus, SpotStatus } from '@ihunt/lib/constants';
+import { huntStatus, idSchemaCoerce } from '@ihunt/lib/schemas';
 import { extractIds } from '@ihunt/lib/utils';
 import { TRPCError } from '@trpc/server';
 import * as z from 'zod';
@@ -18,14 +18,14 @@ import {
 	notifyHuntsReload,
 } from '../lib/notify';
 import { photosFromHunter, uploadPhoto } from '../lib/photo';
-import { HuntSpotStatus, outputHuntSchema } from '../lib/schema';
+import { outputHuntSchema } from '../lib/schema';
 import {
-	claimHuntSpot,
 	clearHuntSpot,
-	dailyHuntCount,
 	hunterIdsByHunt,
 	spotByHunter,
 	hunterIdsToInvite,
+	canJoinNewHunt,
+	assertCanJoinHunt,
 } from '../lib/spot';
 import { router, userProcedure } from '../lib/trpc';
 
@@ -59,30 +59,34 @@ export const huntRouter = router({
 					orderBy: { scheduledAt: 'desc' },
 				});
 
-				return hunts.map(({ spots, photos, ...hunt }) => ({
+				return hunts.map(({ photos, ...hunt }) => ({
 					...hunt,
-					hunters: spots
-						.map((spot) => spot.hunter)
-						.filter((hunter) => !!hunter),
 					photos: photosFromHunter(photos, hunterId),
 				}));
 			},
 		),
 
-	getHuntsToday: userProcedure.output(posIntSchema).query(
-		async ({
-			ctx: {
-				hunter,
-				user: { code },
-				admin,
+	canJoinHunts: userProcedure
+		.input(z.object({ huntId: idSchemaCoerce.optional() }).optional())
+		.query(
+			async ({
+				ctx: {
+					hunter,
+					user: { code },
+					admin,
+				},
+				input,
+			}) => {
+				if (isHuntsDisabled(code, admin)) {
+					return false;
+				}
+
+				return await canJoinNewHunt({
+					hunterId: hunter.id,
+					omitHuntId: input?.huntId,
+				});
 			},
-		}) => {
-			if (isHuntsDisabled(code, admin)) {
-				return 0;
-			}
-			return await dailyHuntCount(hunter.id);
-		},
-	),
+		),
 
 	getOne: userProcedure
 		.input(
@@ -93,10 +97,8 @@ export const huntRouter = router({
 		.output(outputHuntSchema)
 		.query(async ({ input: { huntId }, ctx: { hunter } }) => {
 			const { photos, ...hunt } = await db.hunt.findUniqueOrThrow({
-				include: {
-					photos: true,
-				},
 				where: { id: huntId },
+				include: huntDisplayInclude,
 			});
 
 			if (
@@ -141,54 +143,48 @@ export const huntRouter = router({
 			assertHuntsEnabled(code, admin);
 
 			const hunterId = currentHunter.id;
-			let existingSpot = await spotByHunter(hunterId, huntId);
-			const hunt = await db.hunt.findUniqueOrThrow({
-				where: { id: huntId },
-			});
 
-			// If we already joined, leave the hunt.
-			if (existingSpot?.status === HuntSpotStatus.Taken) {
-				if (huntInLockdown(hunt)) {
-					throw new TRPCError({
-						code: 'FORBIDDEN',
-						message: 'Cannot leave before hunt',
-					});
-				}
-
-				await clearHuntSpot(existingSpot.id);
-
-				log.info(`${currentHunter.name} canceled hunt with ID ${huntId}`);
-				notifyHuntsReload();
-				return { accepted: false, huntId };
-			}
-
-			if (existingSpot) {
-				await db.huntSpot.update({
-					where: { id: existingSpot.id },
-					data: { status: HuntSpotStatus.Taken },
+			const spot = await db.$transaction(async (trx) => {
+				// Takes a row lock on the hunter until the transaction ends.
+				await trx.hunter.update({
+					where: { id: hunterId },
+					data: { id: hunterId },
 				});
-			} else {
-				const claimedSpot = await claimHuntSpot(huntId, hunterId);
-				if (!claimedSpot) {
+
+				const spot = await assertCanJoinHunt({ huntId, hunterId, trx });
+				const result = await trx.huntSpot.updateMany({
+					where: {
+						id: spot.id,
+						OR: [
+							{ hunterId: null, status: SpotStatus.Empty },
+							{ hunterId, status: SpotStatus.Locked },
+						],
+					},
+					data: { hunterId, status: SpotStatus.Taken },
+				});
+				if (result.count !== 1) {
 					throw new TRPCError({
-						code: 'FORBIDDEN',
-						message: 'Hunt is already full',
+						code: 'CONFLICT',
+						message: 'Spot is no longer available',
 					});
-				} else {
-					existingSpot = claimedSpot;
 				}
-			}
+
+				return spot;
+			});
 
 			log.info(`${currentHunter.name} accepted hunt with ID ${huntId}`);
 
 			notifyHuntsReload();
 
 			// Notify the inviter.
-			if (existingSpot.fromHunterId) {
+			if (spot.fromHunterId) {
 				const inviter = await db.hunter.findUnique({
-					where: { id: existingSpot.fromHunterId },
+					where: { id: spot.fromHunterId },
 				});
 				if (inviter) {
+					const hunt = await db.hunt.findUniqueOrThrow({
+						where: { id: huntId },
+					});
 					await notifyHunter({
 						event: inviteResponseEvent({
 							fromHunter: currentHunter,
@@ -206,7 +202,10 @@ export const huntRouter = router({
 				const groupHunters = await huntersFromGroupId(currentHunter.groupId);
 				const groupHunterIds = extractIds(groupHunters);
 
-				invitees = await hunterIdsToInvite(huntId, groupHunterIds);
+				invitees = await hunterIdsToInvite({
+					huntId,
+					hunterIds: groupHunterIds,
+				});
 			}
 
 			return {
@@ -214,6 +213,71 @@ export const huntRouter = router({
 				huntId,
 				invitees,
 			};
+		},
+	),
+
+	leave: userProcedure.input(z.object({ huntId: idSchemaCoerce })).mutation(
+		async ({
+			ctx: {
+				hunter,
+				user: { code },
+				admin,
+				req: { log },
+			},
+			input: { huntId },
+		}) => {
+			assertHuntsEnabled(code, admin);
+			const hunt = await db.hunt.findUniqueOrThrow({
+				where: { id: huntId },
+			});
+
+			// Handles both leaving a hunt and declining an invite.
+			await db.$transaction(async (trx) => {
+				// Takes a row lock on the hunter until the transaction ends.
+				await trx.hunter.update({
+					where: { id: hunter.id },
+					data: { id: hunter.id },
+				});
+
+				const existingSpot = await spotByHunter({
+					hunterId: hunter.id,
+					huntId,
+					trx,
+				});
+				if (!existingSpot) {
+					throw new TRPCError({
+						code: 'BAD_REQUEST',
+						message: 'Hunter not part of hunt',
+					});
+				}
+
+				// Declining an invite is always allowed, leaving is not.
+				if (
+					existingSpot.status === SpotStatus.Taken &&
+					(hunt.status !== HuntStatus.Available || huntInLockdown(hunt))
+				) {
+					throw new TRPCError({
+						code: 'FORBIDDEN',
+						message: 'Cannot leave hunt',
+					});
+				}
+
+				const cleared = await clearHuntSpot({
+					id: existingSpot.id,
+					hunterId: hunter.id,
+					trx,
+				});
+				if (cleared !== 1) {
+					throw new TRPCError({
+						code: 'CONFLICT',
+						message: 'Spot has changed',
+					});
+				}
+			});
+
+			log.info(`${hunt.name} canceled hunt with ID ${huntId}`);
+			notifyHuntsReload();
+			return { accepted: false, huntId };
 		},
 	),
 

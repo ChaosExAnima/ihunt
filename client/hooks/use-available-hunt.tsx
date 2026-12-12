@@ -1,5 +1,4 @@
-import { HUNT_MAX_PER_DAY } from '@ihunt/lib/constants';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useState, useCallback } from 'react';
 
 import { HuntInviteModal } from '@/components/hunt/invite-dialog';
@@ -9,20 +8,12 @@ import { useInvalidate } from './use-invalidate';
 
 export function useAvailableHunt() {
 	const invalidate = useInvalidate();
-	const { mutateAsync } = useMutation(
+	const { mutate } = useMutation(
 		trpc.hunt.join.mutationOptions({
-			onSuccess() {
-				invalidate([
-					trpc.hunt.getHuntsBy.queryKey(),
-					trpc.hunt.getHuntsToday.queryKey(),
-					trpc.invite.pathKey(),
-				]);
+			onSettled() {
+				invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
 			},
 		}),
-	);
-
-	const { data: acceptedToday = 0 } = useQuery(
-		trpc.hunt.getHuntsToday.queryOptions(),
 	);
 
 	const [acceptedHunt, setAcceptedHunt] = useState<{
@@ -32,16 +23,22 @@ export function useAvailableHunt() {
 
 	const handleAcceptHunt = useCallback(
 		(huntId: number) => {
-			void mutateAsync({ huntId }).then(({ invitees = [] }) => {
-				if (invitees.length) {
-					setAcceptedHunt({
-						huntId,
-						inviteeIds: invitees,
-					});
-				}
-			});
+			// Errors are shown by the global mutation handler.
+			mutate(
+				{ huntId },
+				{
+					onSuccess({ invitees = [] }) {
+						if (invitees.length) {
+							setAcceptedHunt({
+								huntId,
+								inviteeIds: invitees,
+							});
+						}
+					},
+				},
+			);
 		},
-		[mutateAsync],
+		[mutate],
 	);
 
 	const handleCloseInviteModal = useCallback(() => {
@@ -57,8 +54,6 @@ export function useAvailableHunt() {
 	) : null;
 
 	return {
-		acceptedToday,
-		remainingToday: HUNT_MAX_PER_DAY - acceptedToday,
 		onJoin: handleAcceptHunt,
 		inviteModal: modal,
 	};

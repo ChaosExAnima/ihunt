@@ -1,5 +1,5 @@
 import { SECOND } from '@ihunt/lib/formats';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export function useInterval({
 	cb,
@@ -14,4 +14,32 @@ export function useInterval({
 			clearInterval(id);
 		};
 	}, [cb, interval]);
+}
+
+export function useIntervalState<TValue>(args: {
+	cb: () => TValue;
+	initial: TValue;
+	interval?: number;
+}): TValue;
+export function useIntervalState<TValue>(args: {
+	cb: () => TValue;
+	initial?: undefined;
+	interval?: number;
+}): TValue | null;
+export function useIntervalState<TValue>({
+	cb,
+	initial,
+	interval = SECOND,
+}: {
+	cb: () => TValue;
+	initial?: TValue;
+	interval?: number;
+}) {
+	const [value, setValue] = useState<TValue | null>(initial ?? null);
+	const updateValue = useCallback(() => {
+		setValue(cb());
+	}, [cb]);
+	useInterval({ cb: updateValue, interval });
+
+	return value;
 }

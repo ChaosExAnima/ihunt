@@ -12,7 +12,6 @@ export { HuntDisplayActive } from './active';
 export interface HuntDisplayProps {
 	hunt: HuntSchema;
 	onAcceptHunt?: (id: number) => void;
-	remainingHunts?: number;
 }
 
 export function HuntDisplay(props: PropsWithClassName<HuntDisplayProps>) {

@@ -44,14 +44,14 @@ export function HuntInviteModal({
 	const { mutate } = useMutation(
 		trpc.invite.sendInvitesToGroup.mutationOptions({
 			onSuccess() {
-				invalidate([trpc.hunt.getHuntsBy.queryKey()]);
+				invalidate([trpc.hunt.pathKey(), trpc.invite.pathKey()]);
+				onClose?.();
 			},
 		}),
 	);
 	const handleSend = useCallback(() => {
 		mutate({ huntId });
-		onClose?.();
-	}, [huntId, mutate, onClose]);
+	}, [huntId, mutate]);
 
 	if (!availableHunters?.length && !unavailableHunters?.length) {
 		return null;

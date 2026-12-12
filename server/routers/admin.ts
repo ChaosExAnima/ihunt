@@ -4,7 +4,7 @@ import {
 	adminInput,
 	resourceSchema,
 } from '@ihunt/lib/admin-schemas';
-import { HuntStatus } from '@ihunt/lib/constants';
+import { HuntStatus, SpotStatus } from '@ihunt/lib/constants';
 import { idArray, idSchemaCoerce } from '@ihunt/lib/schemas';
 import { Entity } from '@ihunt/lib/types';
 import { extractIds, extractKey, idsToEntities, omit } from '@ihunt/lib/utils';
@@ -15,7 +15,6 @@ import { db } from '../lib/db';
 import { completeHunt, updateHunt } from '../lib/hunt';
 import { hunterUpdateNotifications } from '../lib/hunter';
 import { photoUrl } from '../lib/photo';
-import { HuntSpotStatus } from '../lib/schema';
 import { adminProcedure, router } from '../lib/trpc';
 
 export const adminRouter = router({
@@ -88,11 +87,7 @@ export const adminRouter = router({
 		)
 		.mutation(async ({ input: { ids: inIds, resource } }) => {
 			const query = {
-				where: {
-					id: {
-						in: inIds,
-					},
-				},
+				where: { id: { in: inIds } },
 			};
 			let data: Entity[] = [];
 			switch (resource) {
@@ -118,10 +113,7 @@ export const adminRouter = router({
 					data = await db.photo.findMany(query);
 					await db.photo.updateMany({
 						...query,
-						data: {
-							hunterId: null,
-							huntId: null,
-						},
+						data: { hunterId: null, huntId: null },
 					});
 					break;
 				}
@@ -136,13 +128,7 @@ export const adminRouter = router({
 		}),
 
 	getList: adminProcedure
-		.input(
-			adminFilter.and(
-				z.object({
-					ids: idArray.optional(),
-				}),
-			),
-		)
+		.input(adminFilter.and(z.object({ ids: idArray.optional() })))
 		.query(
 			async ({
 				input: { filter, ids, meta, perPage, page, resource, sort },
@@ -154,10 +140,7 @@ export const adminRouter = router({
 					const textSearch = filter.q;
 					// @ts-expect-error -- Query is broken
 					delete filterWhere.q;
-					filterWhere = {
-						...filterWhere,
-						...textSearch,
-					};
+					filterWhere = { ...filterWhere, ...textSearch };
 				}
 
 				const where = {
@@ -167,9 +150,7 @@ export const adminRouter = router({
 
 				const query = {
 					orderBy: sort
-						? {
-								[sort.field]: sort.order.toLowerCase(),
-							}
+						? { [sort.field]: sort.order.toLowerCase() }
 						: undefined,
 					skip: perPage && page ? perPage * (page - 1) : undefined,
 					take: perPage,
@@ -180,9 +161,7 @@ export const adminRouter = router({
 					case 'group': {
 						const groups = await db.hunterGroup.findMany({
 							...query,
-							include: {
-								hunters: { select: { id: true } },
-							},
+							include: { hunters: { select: { id: true } } },
 						});
 
 						return {
@@ -190,33 +169,27 @@ export const adminRouter = router({
 								...group,
 								hunterIds: extractIds(hunters),
 							})),
-							total: await db.hunterGroup.count({
-								where,
-							}),
+							total: await db.hunterGroup.count({ where }),
 						};
 					}
 					case 'hunt': {
 						const hunts = await db.hunt.findMany({
 							...query,
 							include: {
-								spots: true,
-								photos: {
-									select: { id: true },
-								},
+								spots: { orderBy: [{ hunterId: 'asc' }, { status: 'asc' }] },
+								photos: { select: { id: true } },
 							},
 						});
 						return {
-							data: hunts.map(({ spots, photos, ...hunt }) => ({
+							data: hunts.map(({ photos, spots, ...hunt }) => ({
 								...hunt,
-								hunterIds: extractKey(
-									spots.filter(({ status }) => status === HuntSpotStatus.Taken),
-									'hunterId',
+								spots,
+								hunterIds: extractKey(spots, 'hunterId').filter(
+									(hunterId): hunterId is number => !!hunterId,
 								),
 								photoIds: extractIds(photos),
 							})),
-							total: await db.hunt.count({
-								where,
-							}),
+							total: await db.hunt.count({ where }),
 						};
 					}
 					case 'hunter': {
@@ -225,7 +198,7 @@ export const adminRouter = router({
 							include: {
 								spots: {
 									select: { huntId: true },
-									where: { status: HuntSpotStatus.Taken },
+									where: { status: SpotStatus.Taken },
 								},
 							},
 						});
@@ -243,14 +216,7 @@ export const adminRouter = router({
 							where: {
 								...where,
 								OR: !meta?.showAll
-									? [
-											{
-												hunterId: {
-													not: null,
-												},
-											},
-											{ huntId: { not: null } },
-										]
+									? [{ hunterId: { not: null } }, { huntId: { not: null } }]
 									: undefined,
 							},
 						});
@@ -286,11 +252,7 @@ export const adminRouter = router({
 				case 'group': {
 					const { hunters, ...group } = await db.hunterGroup.findUniqueOrThrow({
 						...query,
-						include: {
-							hunters: {
-								select: { id: true },
-							},
-						},
+						include: { hunters: { select: { id: true } } },
 					});
 					return {
 						...group,
@@ -298,20 +260,18 @@ export const adminRouter = router({
 					};
 				}
 				case 'hunt': {
-					const { huntHunters, photos, ...hunt } =
-						await db.hunt.findUniqueOrThrow({
-							...query,
-							include: {
-								huntHunters: {
-									select: { hunterId: true },
-									where: { status: HuntSpotStatus.Taken },
-								},
-								photos: { select: { id: true } },
-							},
-						});
+					const { photos, ...hunt } = await db.hunt.findUniqueOrThrow({
+						...query,
+						include: {
+							spots: { orderBy: [{ hunterId: 'asc' }, { status: 'asc' }] },
+							photos: { select: { id: true } },
+						},
+					});
 					return {
 						...hunt,
-						hunterIds: extractKey(huntHunters, 'hunterId'),
+						hunterIds: extractKey(hunt.spots, 'hunterId').filter(
+							(hunterId): hunterId is number => !!hunterId,
+						),
 						photoIds: extractIds(photos),
 					};
 				}
@@ -477,7 +437,7 @@ export const adminRouter = router({
 					const { hunterIds, ...dataRest } = data;
 					if (
 						hunterIds &&
-						data.maxHunters &&
+						data.maxHunters !== undefined &&
 						hunterIds.length > data.maxHunters
 					) {
 						throw new TRPCError({
@@ -556,7 +516,7 @@ export const adminRouter = router({
 		const reviews = await db.huntSpot.findMany({
 			// All hunts that are completed + have a comment, where the hunter was part of the hunt.
 			where: {
-				status: HuntSpotStatus.Taken,
+				status: SpotStatus.Taken,
 				hunt: {
 					status: HuntStatus.Complete,
 					comment: { not: null },

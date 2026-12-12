@@ -121,7 +121,7 @@ export const photosRouter = router({
 					});
 				}
 
-				const spot = await spotByHunter(hunterId, huntId);
+				const spot = await spotByHunter({ hunterId, huntId });
 
 				if (!spot) {
 					throw new TRPCError({

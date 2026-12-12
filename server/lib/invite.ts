@@ -1,10 +1,10 @@
-import { HuntStatus } from '@ihunt/lib/constants';
+import { HuntStatus, SpotStatus } from '@ihunt/lib/constants';
 import { TRPCError } from '@trpc/server';
 
 import { db, Hunter } from './db';
 import { huntInLockdown } from './hunt';
 import { inviteSendEvent, notifyHunter } from './notify';
-import { inviteHuntersToSpots } from './spot';
+import { inviteHuntersToSpots, spotByHunter } from './spot';
 
 export async function inviteHunters(
 	huntId: number,
@@ -22,7 +22,27 @@ export async function inviteHunters(
 		});
 	}
 
-	const spots = await inviteHuntersToSpots(huntId, hunterIds, fromHunter.id);
+	const spots = await db.$transaction(async (trx) => {
+		const fromHunterSpot = await spotByHunter({
+			hunterId: fromHunter.id,
+			huntId,
+			trx,
+		});
+		if (fromHunterSpot?.status !== SpotStatus.Taken) {
+			throw new TRPCError({
+				code: 'FORBIDDEN',
+				message: 'You cannot invite for a hunt you are not part of',
+			});
+		}
+
+		return await inviteHuntersToSpots({
+			huntId,
+			hunterIds,
+			fromHunterId: fromHunter.id,
+			trx,
+		});
+	});
+
 	if (!spots.length) {
 		throw new TRPCError({
 			code: 'NOT_FOUND',
