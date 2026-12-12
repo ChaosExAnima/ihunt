@@ -1,5 +1,5 @@
 import { HuntStatus, SpotStatus } from '@ihunt/lib/constants';
-import { huntStatus, idSchemaCoerce, posIntSchema } from '@ihunt/lib/schemas';
+import { huntStatus, idSchemaCoerce } from '@ihunt/lib/schemas';
 import { extractIds } from '@ihunt/lib/utils';
 import { TRPCError } from '@trpc/server';
 import * as z from 'zod';
@@ -66,7 +66,7 @@ export const huntRouter = router({
 			},
 		),
 
-	getHuntsToday: userProcedure.output(posIntSchema).query(
+	getHuntsToday: userProcedure.output(z.int().nonnegative()).query(
 		async ({
 			ctx: {
 				hunter,

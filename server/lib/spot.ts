@@ -9,18 +9,11 @@ import { FastifyBaseLogger } from 'fastify';
 
 import { db, Hunt, Prisma } from './db';
 
-export async function spotsByHunt(huntId: number) {
+async function spotsByHunt(huntId: number) {
 	return db.huntSpot.findMany({
 		where: { huntId },
 		orderBy: { id: 'asc' },
 	});
-}
-
-export async function emptySpotsByHunt(huntId: number) {
-	const spots = await spotsByHunt(huntId);
-	return spots.filter(
-		(spot) => spot.status === SpotStatus.Empty && !spot.hunterId,
-	);
 }
 
 export async function hunterIdsByHunt(huntId: number) {
@@ -119,32 +112,24 @@ export async function inviteHuntersToSpots(
 	hunterIds: number[],
 	fromHunterId?: number,
 ) {
-	const huntersToInvite = await hunterIdsToInvite(huntId, hunterIds);
+	const huntersToInvite = await hunterIdsToInvite(
+		huntId,
+		hunterIds.filter((id) => id !== fromHunterId),
+	);
 	if (!huntersToInvite.length) {
 		return [];
 	}
 
-	const spots = await emptySpotsByHunt(huntId);
-
-	if (!spots.length) {
-		return [];
-	}
-
-	const claimedSpots = [];
-	for (const spot of spots) {
-		const hunterId = hunterIds.pop();
-		if (!hunterId) {
+	const lockedSpots = [];
+	for (const hunterId of huntersToInvite) {
+		const slot = await lockHuntSpot(huntId, hunterId, fromHunterId);
+		if (!slot) {
 			break;
 		}
-		claimedSpots.push(
-			await db.huntSpot.update({
-				where: { id: spot.id },
-				data: { status: SpotStatus.Locked, hunterId, fromHunterId },
-			}),
-		);
+		lockedSpots.push(slot);
 	}
 
-	return claimedSpots;
+	return lockedSpots;
 }
 
 export async function onSpotInterval(logger?: FastifyBaseLogger) {
@@ -154,7 +139,7 @@ export async function onSpotInterval(logger?: FastifyBaseLogger) {
 	}
 }
 
-export async function unlockHuntSpots() {
+async function unlockHuntSpots() {
 	const before = new Date(Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE);
 	const updated = await db.huntSpot.updateMany({
 		where: {
@@ -167,7 +152,7 @@ export async function unlockHuntSpots() {
 	return updated.count;
 }
 
-export async function claimHuntSpot(huntId: number, hunterId: number) {
+async function findSpotForHunter(huntId: number, hunterId: number) {
 	const spots = await spotsByHunt(huntId);
 
 	// Find the spot for the hunter.
@@ -176,7 +161,7 @@ export async function claimHuntSpot(huntId: number, hunterId: number) {
 		if (spot.hunterId === hunterId) {
 			// Exit if the spot was already claimed.
 			if (spot.status === SpotStatus.Taken) {
-				return spot;
+				return spot.id;
 			}
 			foundSpotId = spot.id;
 			break;
@@ -186,6 +171,28 @@ export async function claimHuntSpot(huntId: number, hunterId: number) {
 		}
 	}
 
+	return foundSpotId;
+}
+
+async function lockHuntSpot(
+	huntId: number,
+	hunterId: number,
+	fromHunterId?: number,
+) {
+	const foundSpotId = await findSpotForHunter(huntId, hunterId);
+	if (!foundSpotId) {
+		return null;
+	}
+
+	const result = await db.huntSpot.update({
+		where: { id: foundSpotId },
+		data: { hunterId, status: SpotStatus.Locked, fromHunterId },
+	});
+	return result;
+}
+
+export async function claimHuntSpot(huntId: number, hunterId: number) {
+	const foundSpotId = await findSpotForHunter(huntId, hunterId);
 	if (!foundSpotId) {
 		return null;
 	}
