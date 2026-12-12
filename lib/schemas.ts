@@ -74,15 +74,20 @@ export type HuntReservedStatusSchema = HuntReservedSchema['status'];
 
 export const spotStatus = z.enum(SpotStatus);
 
+export const spotLockedSchema = z.object({
+	state: z.literal(SpotStatus.Locked),
+	hunterId: idSchema,
+	updatedAt: z.date(),
+	fromHunterId: idSchema.nullish(),
+});
+export type SpotLockedSchema = z.infer<typeof spotLockedSchema>;
+
 export const spotSchema = z.discriminatedUnion('state', [
 	z.object({
 		state: z.literal(SpotStatus.Empty),
+		hunterId: z.literal(null).optional(),
 	}),
-	z.object({
-		state: z.literal(SpotStatus.Locked),
-		hunterId: idSchema,
-		fromHunterId: idSchema.nullish(),
-	}),
+	spotLockedSchema,
 	z.object({
 		state: z.literal(SpotStatus.Taken),
 		hunterId: idSchema,

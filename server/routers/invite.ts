@@ -7,10 +7,30 @@ import * as z from 'zod';
 import { db } from '../lib/db';
 import { huntersFromGroupId } from '../lib/hunter';
 import { inviteHunters } from '../lib/invite';
-import { clearHuntSpot, spotByHunter } from '../lib/spot';
+import { outputHuntSpotsSchema } from '../lib/schema';
+import {
+	clearHuntSpot,
+	spotByHunter,
+	spotsByHunter,
+	spotsFromHunter,
+} from '../lib/spot';
 import { adminProcedure, router, userProcedure } from '../lib/trpc';
 
 export const inviteRouter = router({
+	openInvites: userProcedure
+		.output(
+			z.object({
+				received: outputHuntSpotsSchema,
+				sent: outputHuntSpotsSchema,
+			}),
+		)
+		.query(async ({ ctx: { hunter } }) => {
+			const received = await spotsByHunter(hunter.id);
+			const sent = await spotsFromHunter(hunter.id);
+
+			return { received, sent };
+		}),
+
 	rejectInvite: userProcedure
 		.input(
 			z.object({

@@ -1,5 +1,5 @@
 import {
-	HUNT_LOCKDOWN_MINUTES,
+	HUNT_INVITE_MINUTES,
 	HUNT_MAX_PER_DAY,
 	SpotStatus,
 } from '@ihunt/lib/constants';
@@ -8,12 +8,27 @@ import { extractIds } from '@ihunt/lib/utils';
 import { FastifyBaseLogger } from 'fastify';
 
 import { db, Hunt, Prisma } from './db';
+import { notifyHuntsReload } from './notify';
 
 async function spotsByHunt(huntId: number) {
 	return db.huntSpot.findMany({
 		where: { huntId },
 		orderBy: { id: 'asc' },
 	});
+}
+
+export async function spotsByHunter(
+	hunterId: number,
+	status = SpotStatus.Locked,
+) {
+	return await db.huntSpot.findMany({ where: { hunterId, status } });
+}
+
+export async function spotsFromHunter(
+	fromHunterId: number,
+	status = SpotStatus.Locked,
+) {
+	return await db.huntSpot.findMany({ where: { fromHunterId, status } });
 }
 
 export async function hunterIdsByHunt(huntId: number) {
@@ -136,11 +151,12 @@ export async function onSpotInterval(logger?: FastifyBaseLogger) {
 	const unlocked = await unlockHuntSpots();
 	if (unlocked > 0) {
 		logger?.info(`Unlocked ${unlocked.toString()} hunt spots`);
+		notifyHuntsReload();
 	}
 }
 
 async function unlockHuntSpots() {
-	const before = new Date(Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE);
+	const before = new Date(Date.now() - HUNT_INVITE_MINUTES * MINUTE);
 	const updated = await db.huntSpot.updateMany({
 		where: {
 			status: SpotStatus.Locked,
