@@ -107,7 +107,8 @@ export function HuntMeta({
 		}
 		const now = new Date();
 		const today =
-			now.getMonth() === date.getMonth() && now.getDate() === date.getDate();
+			now.getMonth() === date.getMonth() &&
+			now.getDate() === date.getDate();
 
 		if (today) {
 			const formatter = new Intl.DateTimeFormat(Locale, {
@@ -133,7 +134,9 @@ export function HuntMeta({
 
 	if (!place && !formattedDate) {
 		return (
-			<div className={cn('w-full bg-black/40 p-2', className)}>{header}</div>
+			<div className={cn('w-full bg-black/40 p-2', className)}>
+				{header}
+			</div>
 		);
 	}
 

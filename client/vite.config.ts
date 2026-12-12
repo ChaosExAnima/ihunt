@@ -103,7 +103,8 @@ export default defineConfig(({ mode }) => {
 					globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
 				},
 			}),
-			process.env.ANALYZE_BUNDLE === '1' && (visualizer() as PluginOption),
+			process.env.ANALYZE_BUNDLE === '1' &&
+				(visualizer() as PluginOption),
 			vitePluginVersionMark({
 				ifLog: false,
 				ifMeta: false,

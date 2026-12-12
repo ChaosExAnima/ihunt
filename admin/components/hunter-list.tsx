@@ -70,7 +70,10 @@ export function AdminHunters({ withName = false }: { withName?: boolean }) {
 									type: 'edit',
 								})}
 							>
-								<ChipField icon={<AdminAvatar size={30} />} source="handle" />
+								<ChipField
+									icon={<AdminAvatar size={30} />}
+									source="handle"
+								/>
 							</Link>
 						)}
 					</RecordContextProvider>
@@ -106,7 +109,11 @@ function AdminSpotAvatar({ spot }: { spot: AdminSpotSchema }) {
 		case 'taken':
 			return (
 				<RecordContextProvider value={spot}>
-					<ReferenceField source="hunterId" reference="hunter" link={false}>
+					<ReferenceField
+						source="hunterId"
+						reference="hunter"
+						link={false}
+					>
 						<AdminHunter />
 					</ReferenceField>
 				</RecordContextProvider>

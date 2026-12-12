@@ -12,7 +12,9 @@ export const Route = createFileRoute('/_auth/hunts/$huntId')({
 	component: RouteComponent,
 	async loader({ context: { queryClient }, params: { huntId } }) {
 		try {
-			await queryClient.fetchQuery(trpc.hunt.getOne.queryOptions({ huntId }));
+			await queryClient.fetchQuery(
+				trpc.hunt.getOne.queryOptions({ huntId }),
+			);
 		} catch (err) {
 			if (isTRPCClientError(err)) {
 				if (err.message === 'NOT_FOUND') {
@@ -36,7 +38,11 @@ function RouteComponent() {
 
 	return (
 		<>
-			<HuntDisplay className="h-full grow" hunt={hunt} onAcceptHunt={onJoin} />
+			<HuntDisplay
+				className="h-full grow"
+				hunt={hunt}
+				onAcceptHunt={onJoin}
+			/>
 			<BackButton />
 			{inviteModal}
 		</>

@@ -28,12 +28,11 @@ function RouteComponent() {
 			...trpc.hunt.getHuntsBy.queryOptions({ status: 'active' }),
 			refetchInterval: 30 * SECOND,
 		});
-	const { data: availableHunts = [], isLoading: isLoadingAvailable } = useQuery(
-		{
+	const { data: availableHunts = [], isLoading: isLoadingAvailable } =
+		useQuery({
 			...trpc.hunt.getHuntsBy.queryOptions({ status: 'available' }),
 			refetchInterval: 30 * SECOND,
-		},
-	);
+		});
 	const { data: reviewingHunts = [], isLoading: isLoadingReviewing } =
 		useSuspenseQuery({
 			...trpc.hunt.getHuntsBy.queryOptions({ status: 'reviewing' }),
@@ -62,7 +61,11 @@ function RouteComponent() {
 						<HuntSlide key={hunt.id} hunt={hunt} />
 					))}
 					{availableHunts.map((hunt) => (
-						<HuntSlide key={hunt.id} hunt={hunt} onAcceptHunt={onJoin} />
+						<HuntSlide
+							key={hunt.id}
+							hunt={hunt}
+							onAcceptHunt={onJoin}
+						/>
 					))}
 					{reviewingHunts.map((hunt) => (
 						<HuntSlide key={hunt.id} hunt={hunt} />
@@ -72,8 +75,9 @@ function RouteComponent() {
 							<div className="border-border mx-4 rounded-xl border p-4">
 								<Header level={3}>No hunts available</Header>
 								<p className="mt-4">
-									Sorry, there aren't any hunts available to you right now.
-									There may be some more available later!
+									Sorry, there aren't any hunts available to
+									you right now. There may be some more
+									available later!
 								</p>
 							</div>
 						</CarouselItem>

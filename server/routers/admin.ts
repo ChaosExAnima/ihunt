@@ -176,7 +176,12 @@ export const adminRouter = router({
 						const hunts = await db.hunt.findMany({
 							...query,
 							include: {
-								spots: { orderBy: [{ hunterId: 'asc' }, { status: 'asc' }] },
+								spots: {
+									orderBy: [
+										{ hunterId: 'asc' },
+										{ status: 'asc' },
+									],
+								},
 								photos: { select: { id: true } },
 							},
 						});
@@ -185,7 +190,8 @@ export const adminRouter = router({
 								...hunt,
 								spots,
 								hunterIds: extractKey(spots, 'hunterId').filter(
-									(hunterId): hunterId is number => !!hunterId,
+									(hunterId): hunterId is number =>
+										!!hunterId,
 								),
 								photoIds: extractIds(photos),
 							})),
@@ -216,7 +222,10 @@ export const adminRouter = router({
 							where: {
 								...where,
 								OR: !meta?.showAll
-									? [{ hunterId: { not: null } }, { huntId: { not: null } }]
+									? [
+											{ hunterId: { not: null } },
+											{ huntId: { not: null } },
+										]
 									: undefined,
 							},
 						});
@@ -250,23 +259,31 @@ export const adminRouter = router({
 			const query = { where: { id } };
 			switch (resource) {
 				case 'group': {
-					const { hunters, ...group } = await db.hunterGroup.findUniqueOrThrow({
-						...query,
-						include: { hunters: { select: { id: true } } },
-					});
+					const { hunters, ...group } =
+						await db.hunterGroup.findUniqueOrThrow({
+							...query,
+							include: { hunters: { select: { id: true } } },
+						});
 					return {
 						...group,
 						hunterIds: extractIds(hunters),
 					};
 				}
 				case 'hunt': {
-					const { photos, ...hunt } = await db.hunt.findUniqueOrThrow({
-						...query,
-						include: {
-							spots: { orderBy: [{ hunterId: 'asc' }, { status: 'asc' }] },
-							photos: { select: { id: true } },
+					const { photos, ...hunt } = await db.hunt.findUniqueOrThrow(
+						{
+							...query,
+							include: {
+								spots: {
+									orderBy: [
+										{ hunterId: 'asc' },
+										{ status: 'asc' },
+									],
+								},
+								photos: { select: { id: true } },
+							},
 						},
-					});
+					);
 					return {
 						...hunt,
 						hunterIds: extractKey(hunt.spots, 'hunterId').filter(
@@ -282,10 +299,12 @@ export const adminRouter = router({
 				case 'photo':
 					return db.photo.findUniqueOrThrow(query);
 				case 'user': {
-					const { hunter, ...user } = await db.user.findUniqueOrThrow({
-						...query,
-						include: { hunter: { select: { id: true } } },
-					});
+					const { hunter, ...user } = await db.user.findUniqueOrThrow(
+						{
+							...query,
+							include: { hunter: { select: { id: true } } },
+						},
+					);
 
 					return {
 						...user,
@@ -304,49 +323,53 @@ export const adminRouter = router({
 				}),
 			),
 		)
-		.query(async ({ input: { id, perPage, page, resource, sort, target } }) => {
-			const where = {
-				[target]: id,
-			};
-			const query = {
-				orderBy: sort
-					? {
-							[sort.field]: sort.order.toLowerCase(),
-						}
-					: undefined,
-				skip: perPage && page ? perPage * (page - 1) : undefined,
-				take: perPage,
-				where,
-			};
+		.query(
+			async ({
+				input: { id, perPage, page, resource, sort, target },
+			}) => {
+				const where = {
+					[target]: id,
+				};
+				const query = {
+					orderBy: sort
+						? {
+								[sort.field]: sort.order.toLowerCase(),
+							}
+						: undefined,
+					skip: perPage && page ? perPage * (page - 1) : undefined,
+					take: perPage,
+					where,
+				};
 
-			switch (resource) {
-				case 'group':
-					return {
-						data: await db.hunterGroup.findMany(query),
-						total: await db.hunterGroup.count({ where }),
-					};
-				case 'hunt':
-					return {
-						data: await db.hunt.findMany(query),
-						total: await db.hunt.count({ where }),
-					};
-				case 'hunter':
-					return {
-						data: await db.hunter.findMany(query),
-						total: await db.hunter.count({ where }),
-					};
-				case 'photo':
-					return {
-						data: await db.photo.findMany(query),
-						total: await db.photo.count({ where }),
-					};
-				case 'user':
-					return {
-						data: await db.user.findMany(query),
-						total: await db.user.count({ where }),
-					};
-			}
-		}),
+				switch (resource) {
+					case 'group':
+						return {
+							data: await db.hunterGroup.findMany(query),
+							total: await db.hunterGroup.count({ where }),
+						};
+					case 'hunt':
+						return {
+							data: await db.hunt.findMany(query),
+							total: await db.hunt.count({ where }),
+						};
+					case 'hunter':
+						return {
+							data: await db.hunter.findMany(query),
+							total: await db.hunter.count({ where }),
+						};
+					case 'photo':
+						return {
+							data: await db.photo.findMany(query),
+							total: await db.photo.count({ where }),
+						};
+					case 'user':
+						return {
+							data: await db.user.findMany(query),
+							total: await db.user.count({ where }),
+						};
+				}
+			},
+		),
 
 	isValid: adminProcedure.query(() => true),
 
