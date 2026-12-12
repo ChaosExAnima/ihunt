@@ -1,17 +1,17 @@
 import {
+	HUNT_INVITE_MINUTES,
 	HUNT_LOCKDOWN_MINUTES,
 	HUNT_MAX_DANGER,
-	HUNT_MAX_PER_DAY,
 	SpotStatus,
 } from '@ihunt/lib/constants';
 import { MINUTE, SECOND } from '@ihunt/lib/formats';
-import { HuntSchema } from '@ihunt/lib/schemas';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { SpotLockedSchema } from '@ihunt/lib/schemas';
+import { useMutation } from '@tanstack/react-query';
 import { CircleCheckBig, X } from 'lucide-react';
 import { useCallback, useId, useMemo, useState } from 'react';
 
 import { useHunterId } from '@/hooks/use-hunter';
-import { useInterval } from '@/hooks/use-interval';
+import { useInterval, useTimeInterval } from '@/hooks/use-interval';
 import { useInvalidate } from '@/hooks/use-invalidate';
 import { trpc } from '@/lib/api';
 
@@ -21,58 +21,54 @@ import { Button } from '../ui/button';
 import { HuntBase } from './base';
 
 export function HuntDisplayAvailable(props: HuntDisplayProps) {
-	const { hunt, onAcceptHunt } = props;
+	const { hunt, onAcceptHunt, remainingHunts = 0 } = props;
 
 	const { danger, spots, id: huntId } = hunt;
 
 	const currentHunterId = useHunterId();
-	const hasAccepted = useMemo(
-		() =>
-			spots.some(
-				(spot) =>
-					spot.state === SpotStatus.Taken && spot.hunterId === currentHunterId,
-			),
-		[spots, currentHunterId],
+	const inviteSpot = spots.find(
+		(spot): spot is SpotLockedSchema =>
+			currentHunterId === spot.hunterId && spot.state === SpotStatus.Locked,
 	);
 
-	const handleAccept = useCallback(() => {
-		onAcceptHunt?.(huntId);
-	}, [huntId, onAcceptHunt]);
-
-	const { data: huntsToday = 0 } = useQuery(
-		trpc.hunt.getHuntsToday.queryOptions(),
+	const hasAccepted = spots.find(
+		(spot) =>
+			currentHunterId === spot.hunterId && spot.state === SpotStatus.Taken,
 	);
 
-	const remainingHunts = HUNT_MAX_PER_DAY - huntsToday;
 	const openSpots = spots.filter(
 		(spot) => spot.state === SpotStatus.Empty,
 	).length;
 	const canJoinHunt = remainingHunts > 0 && openSpots > 0;
 
-	const isLockedDown = useLockedDown(hunt.scheduledAt);
+	// Handlers
+	const invalidate = useInvalidate();
+	const handleAccept = useCallback(() => {
+		onAcceptHunt?.(huntId);
+		invalidate(trpc.hunt.getHuntsBy.queryKey());
+	}, [huntId, onAcceptHunt, invalidate]);
 
-	const expiresTs = Date.now() + 10_000;
-	const [minutesLeft, setMinutesLeft] = useState(() =>
-		expiresTs ? Math.ceil((expiresTs - Date.now()) / MINUTE) : 0,
+	const { mutate: rejectInvite } = useMutation(
+		trpc.invite.rejectInvite.mutationOptions({
+			onSuccess() {
+				invalidate(trpc.hunt.getHuntsBy.queryKey());
+			},
+		}),
 	);
-
-	const handleInterval = useCallback(() => {
-		if (expiresTs) {
-			setMinutesLeft(Math.ceil((expiresTs - Date.now()) / MINUTE));
-		}
-	}, [expiresTs]);
-	useInterval({ cb: handleInterval, interval: 10 * SECOND });
+	const handleReject = useCallback(() => {
+		rejectInvite({ huntId });
+	}, [huntId, rejectInvite]);
 
 	return (
 		<HuntBase {...props}>
-			<HuntInvite spots={spots} />
+			{inviteSpot && <HuntInvitePending spot={inviteSpot} />}
 
 			<div className="flex justify-center gap-2">
 				{!hasAccepted && canJoinHunt && (
 					<HuntJoinButton
 						danger={danger}
-						isLockedDown={isLockedDown}
 						onAccept={handleAccept}
+						scheduledAt={hunt.scheduledAt}
 					/>
 				)}
 				{hasAccepted && (
@@ -85,8 +81,15 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 						Leave hunt
 					</Button>
 				)}
-				{!hasAccepted && (
-					<HuntInviteRejectButton huntId={huntId} minutesLeft={minutesLeft} />
+				{!hasAccepted && inviteSpot && (
+					<Button
+						className="rounded-full font-bold"
+						onClick={handleReject}
+						variant="destructive"
+					>
+						<X />
+						Decline
+					</Button>
 				)}
 			</div>
 
@@ -103,113 +106,66 @@ export function HuntDisplayAvailable(props: HuntDisplayProps) {
 	);
 }
 
-function checkHuntTime(ts?: number) {
-	const lockdownTS = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
-	return !!ts && ts <= lockdownTS;
-}
-
-function HuntInvite({ spots }: Pick<HuntSchema, 'spots'>) {
-	const hunterId = useHunterId();
-	const spot = spots.find(
-		(spot) => spot.state !== SpotStatus.Empty && spot.hunterId === hunterId,
-	);
-
-	const minutesLeft = 0;
-
-	if (!spot || spot.state === SpotStatus.Empty) {
-		return null;
-	}
-
-	if (spot.state === SpotStatus.Locked) {
-		return (
-			<p className="text-center">
-				Your group invited you to join this hunt!
-				<br />
-				You have {minutesLeft} minutes left to accept or decline.
-			</p>
+function HuntInvitePending({ spot }: { spot: SpotLockedSchema }) {
+	const invalidate = useInvalidate();
+	const calculateRemainingTime = useCallback(() => {
+		const minutes = Math.ceil(
+			HUNT_INVITE_MINUTES - (Date.now() - spot.updatedAt.getTime()) / MINUTE,
 		);
-	} else if (
-		spots.some(
-			(spot) =>
-				spot.state === SpotStatus.Locked && spot.fromHunterId === hunterId,
-		)
-	) {
-		return (
-			<p className="text-center">
-				You have invited your group.
-				<br />
-				They have {minutesLeft} minutes left to accept or decline.
-			</p>
-		);
+		if (minutes > 0) {
+			return minutes;
+		}
+		invalidate(trpc.hunt.getHuntsBy.queryKey());
+		return 0;
+	}, [spot, invalidate]);
+	const remainingTime = useTimeInterval({
+		cb: calculateRemainingTime,
+		interval: 20 * SECOND,
+	});
+
+	let label = `${remainingTime} minutes`;
+	if (remainingTime === 1) {
+		label = 'a minute';
+	} else if (remainingTime === 0) {
+		label = 'seconds';
 	}
 
 	return (
 		<p className="text-center">
-			This hunt is reserved by another group.
+			You have been invited to join this hunt!
 			<br />
-			The reservation will expire in {minutesLeft} minutes.
+			You have {label} left to accept or decline.
 		</p>
-	);
-}
-
-function HuntInviteRejectButton({
-	huntId,
-	minutesLeft = 0,
-}: {
-	huntId: number;
-	minutesLeft?: number;
-}) {
-	const invalidate = useInvalidate();
-	const { mutate: rejectInvite } = useMutation(
-		trpc.invite.rejectInvite.mutationOptions({
-			onSuccess() {
-				invalidate([trpc.hunt.getHuntsBy.queryKey()]);
-			},
-		}),
-	);
-	const handleReject = useCallback(() => {
-		rejectInvite({ huntId });
-	}, [huntId, rejectInvite]);
-	const id = useId();
-	return (
-		<ConfirmDialog
-			onConfirm={handleReject}
-			title="Reject hunt invite"
-			id={id}
-			trigger={
-				<Button
-					className="rounded-full font-bold"
-					variant="destructive"
-					aria-controls={id}
-				>
-					<X />
-					Decline
-				</Button>
-			}
-		>
-			If you decline, you cannot rejoin the hunt for {minutesLeft} minutes.
-		</ConfirmDialog>
 	);
 }
 
 function HuntJoinButton({
 	danger,
-	isLockedDown,
 	onAccept,
+	scheduledAt,
 }: {
 	danger: number;
-	isLockedDown?: boolean;
 	onAccept: () => void;
+	scheduledAt: Date | null;
 }) {
-	const [accepted, setAccepted] = useState(false);
+	const [isLockedDown, setIsLockedDown] = useState(() =>
+		checkHuntTime(scheduledAt?.getTime()),
+	);
+	const handleInterval = useCallback(() => {
+		if (!isLockedDown && checkHuntTime(scheduledAt?.getTime())) {
+			setIsLockedDown(true);
+		}
+	}, [scheduledAt, isLockedDown]);
+	useInterval({ cb: handleInterval });
 
+	const [acceptedLockDown, setAcceptedLockdown] = useState(false);
 	const handleAccept = useCallback(() => {
-		if (danger === HUNT_MAX_DANGER && isLockedDown && !accepted) {
-			setAccepted(true);
+		if (danger === HUNT_MAX_DANGER && isLockedDown && !acceptedLockDown) {
+			setAcceptedLockdown(true);
 		} else {
 			onAccept();
 		}
-	}, [danger, isLockedDown, accepted, onAccept]);
+	}, [danger, isLockedDown, acceptedLockDown, onAccept]);
 
 	const id = useId();
 	const dialogProps = useMemo(
@@ -231,7 +187,7 @@ function HuntJoinButton({
 		[handleAccept, id],
 	);
 
-	if (isLockedDown && !accepted) {
+	if (isLockedDown && !acceptedLockDown) {
 		return (
 			<ConfirmDialog {...dialogProps} title="Confirm joining hunt">
 				Because this hunt is happening soon, once you accept this hunt you{' '}
@@ -276,18 +232,7 @@ function HuntJoinButton({
 	);
 }
 
-function useLockedDown(scheduledAt: Date | null) {
-	const scheduledTs = scheduledAt?.getTime();
-	const [isLockedDown, setIsLockedDown] = useState(() =>
-		checkHuntTime(scheduledTs),
-	);
-
-	const handleInterval = useCallback(() => {
-		if (!isLockedDown && checkHuntTime(scheduledTs)) {
-			setIsLockedDown(true);
-		}
-	}, [scheduledTs, isLockedDown]);
-	useInterval({ cb: handleInterval });
-
-	return isLockedDown;
+function checkHuntTime(ts?: number) {
+	const lockdownTS = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
+	return !!ts && ts <= lockdownTS;
 }
