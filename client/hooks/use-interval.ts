@@ -16,18 +16,30 @@ export function useInterval({
 	}, [cb, interval]);
 }
 
-export function useTimeInterval({
+export function useIntervalState<TValue>(args: {
+	cb: () => TValue;
+	initial: TValue;
+	interval?: number;
+}): TValue;
+export function useIntervalState<TValue>(args: {
+	cb: () => TValue;
+	initial?: undefined;
+	interval?: number;
+}): TValue | null;
+export function useIntervalState<TValue>({
 	cb,
+	initial,
 	interval = SECOND,
 }: {
-	cb: () => number;
+	cb: () => TValue;
+	initial?: TValue;
 	interval?: number;
-}): number {
-	const [remainingTime, setRemainingTime] = useState(cb);
-	const updateRemainingTime = useCallback(() => {
-		setRemainingTime(cb());
+}) {
+	const [value, setValue] = useState<TValue | null>(initial ?? null);
+	const updateValue = useCallback(() => {
+		setValue(cb());
 	}, [cb]);
-	useInterval({ interval, cb: updateRemainingTime });
+	useInterval({ cb: updateValue, interval });
 
-	return remainingTime;
+	return value;
 }

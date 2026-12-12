@@ -11,7 +11,7 @@ import { CircleCheckBig, X } from 'lucide-react';
 import { useCallback, useId, useMemo, useState } from 'react';
 
 import { useHunterId } from '@/hooks/use-hunter';
-import { useInterval, useTimeInterval } from '@/hooks/use-interval';
+import { useIntervalState } from '@/hooks/use-interval';
 import { useInvalidate } from '@/hooks/use-invalidate';
 import { trpc } from '@/lib/api';
 
@@ -118,7 +118,7 @@ function HuntInvitePending({ spot }: { spot: SpotLockedSchema }) {
 		invalidate(trpc.hunt.getHuntsBy.queryKey());
 		return 0;
 	}, [spot, invalidate]);
-	const remainingTime = useTimeInterval({
+	const remainingTime = useIntervalState({
 		cb: calculateRemainingTime,
 		interval: 20 * SECOND,
 	});
@@ -148,15 +148,15 @@ function HuntJoinButton({
 	onAccept: () => void;
 	scheduledAt: Date | null;
 }) {
-	const [isLockedDown, setIsLockedDown] = useState(() =>
-		checkHuntTime(scheduledAt?.getTime()),
-	);
-	const handleInterval = useCallback(() => {
-		if (!isLockedDown && checkHuntTime(scheduledAt?.getTime())) {
-			setIsLockedDown(true);
-		}
-	}, [scheduledAt, isLockedDown]);
-	useInterval({ cb: handleInterval });
+	const checkLockedDown = useCallback(() => {
+		const ts = scheduledAt?.getTime();
+		const lockdownTS = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
+		return !!ts && ts <= lockdownTS;
+	}, [scheduledAt]);
+	const isLockedDown = useIntervalState({
+		cb: checkLockedDown,
+		initial: checkLockedDown(),
+	});
 
 	const [acceptedLockDown, setAcceptedLockdown] = useState(false);
 	const handleAccept = useCallback(() => {
@@ -230,9 +230,4 @@ function HuntJoinButton({
 			Accept
 		</Button>
 	);
-}
-
-function checkHuntTime(ts?: number) {
-	const lockdownTS = Date.now() - HUNT_LOCKDOWN_MINUTES * MINUTE;
-	return !!ts && ts <= lockdownTS;
 }
