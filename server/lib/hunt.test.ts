@@ -8,8 +8,6 @@ import { MINUTE } from '@ihunt/lib/formats';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Hunt, Hunter } from './db';
-
 const mocks = vi.hoisted(() => ({
 	config: { huntsDisabled: false },
 	isCodeNPC: vi.fn(),
@@ -73,49 +71,10 @@ import {
 	onHuntInterval,
 	updateHunt,
 } from './hunt';
+import { hunterFactory, huntFactory } from './tests';
 
 const now = new Date('2026-03-15T12:00:00Z');
 const logger = Fastify().log;
-
-function hunt(overrides: Partial<Hunt> = {}): Hunt {
-	return {
-		id: 10,
-		code: 'A1',
-		createdAt: now,
-		scheduledAt: now,
-		completedAt: null,
-		name: 'Hunt',
-		description: '',
-		place: null,
-		warnings: null,
-		status: HuntStatus.Available,
-		danger: 1,
-		maxHunters: 2,
-		minRating: 0,
-		rating: null,
-		comment: null,
-		payment: 0,
-		...overrides,
-	};
-}
-
-function hunter(overrides: Partial<Hunter> = {}): Hunter {
-	return {
-		id: 1,
-		name: 'Hunter',
-		handle: 'hunter',
-		alive: true,
-		avatarId: null,
-		money: 0,
-		userId: null,
-		groupId: null,
-		bio: null,
-		pronouns: null,
-		type: null,
-		rating: 3,
-		...overrides,
-	};
-}
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -126,7 +85,7 @@ beforeEach(() => {
 	mocks.hunt.updateManyAndReturn.mockResolvedValue([]);
 	mocks.huntSpot.findMany.mockResolvedValue([]);
 	mocks.notification.findMany.mockResolvedValue([]);
-	mocks.hunt.findUniqueOrThrow.mockResolvedValue(hunt());
+	mocks.hunt.findUniqueOrThrow.mockResolvedValue(huntFactory());
 	mocks.hunterIdsByHunt.mockResolvedValue([]);
 	mocks.huntAvailableEvent.mockReturnValue({ type: 'available' });
 	mocks.huntStartingEvent.mockReturnValue({ type: 'starting' });
@@ -172,14 +131,14 @@ describe('hunt access and lockdown', () => {
 			const scheduledAt = new Date(
 				now.getTime() + HUNT_LOCKDOWN_MINUTES * MINUTE + offset,
 			);
-			expect(huntInLockdown(hunt({ status, scheduledAt }))).toBe(
+			expect(huntInLockdown(huntFactory({ status, scheduledAt }))).toBe(
 				expected,
 			);
 		},
 	);
 
 	it('does not lock down an unscheduled hunt', () => {
-		expect(huntInLockdown(hunt({ scheduledAt: null }))).toBe(false);
+		expect(huntInLockdown(huntFactory({ scheduledAt: null }))).toBe(false);
 	});
 
 	it.each([
@@ -232,11 +191,11 @@ describe('onHuntInterval', () => {
 	});
 
 	it('locks unassigned spots and only notifies hunters without a matching stored event', async () => {
-		const first = hunt();
-		const second = hunt({ id: 11 });
-		const alice = hunter({ id: 1 });
-		const bob = hunter({ id: 2 });
-		const carol = hunter({ id: 3 });
+		const first = huntFactory();
+		const second = huntFactory({ id: 11 });
+		const alice = hunterFactory({ id: 1 });
+		const bob = hunterFactory({ id: 2 });
+		const carol = hunterFactory({ id: 3 });
 		mocks.hunt.findMany.mockResolvedValue([first, second]);
 		mocks.huntSpot.findMany.mockResolvedValue([
 			{ huntId: 10, hunter: alice },
@@ -281,12 +240,12 @@ describe('onHuntInterval', () => {
 	it('continues with later hunts and ends active hunts after a notification failure', async () => {
 		const error = new Error('notification failed');
 		const logError = vi.spyOn(logger, 'error');
-		const first = hunt();
-		const second = hunt({ id: 11 });
+		const first = huntFactory();
+		const second = huntFactory({ id: 11 });
 		mocks.hunt.findMany.mockResolvedValue([first, second]);
 		mocks.huntSpot.findMany.mockResolvedValue([
-			{ huntId: 10, hunter: hunter({ id: 1 }) },
-			{ huntId: 11, hunter: hunter({ id: 2 }) },
+			{ huntId: 10, hunter: hunterFactory({ id: 1 }) },
+			{ huntId: 11, hunter: hunterFactory({ id: 2 }) },
 		]);
 		mocks.notifyHunter
 			.mockRejectedValueOnce(error)
@@ -314,7 +273,7 @@ describe('updateHunt', () => {
 	it.each([undefined, []])(
 		'syncs spots and reloads without replacing hunters for %s',
 		async (hunterIds) => {
-			const current = hunt();
+			const current = huntFactory();
 			await updateHunt({ hunt: current, hunterIds, logger });
 			expect(mocks.syncSpotsForHunt).toHaveBeenCalledWith(
 				current,
@@ -327,7 +286,7 @@ describe('updateHunt', () => {
 	);
 
 	it('clears old assignments, assigns hunters in reverse order, and announces availability', async () => {
-		const current = hunt();
+		const current = huntFactory();
 		const hunterIds = [1, 2, 3];
 		mocks.huntSpot.updateManyAndReturn.mockResolvedValue([
 			{ id: 21 },
@@ -366,7 +325,7 @@ describe('updateHunt', () => {
 	});
 
 	it('stops assigning once the hunter list is exhausted and announces an active hunt without a time', async () => {
-		const current = hunt({ status: HuntStatus.Active });
+		const current = huntFactory({ status: HuntStatus.Active });
 		mocks.huntSpot.updateManyAndReturn.mockResolvedValue([
 			{ id: 21 },
 			{ id: 22 },
@@ -386,7 +345,7 @@ describe('updateHunt', () => {
 	it('reloads instead of notifying hunters for other statuses', async () => {
 		mocks.huntSpot.updateManyAndReturn.mockResolvedValue([{ id: 21 }]);
 		await updateHunt({
-			hunt: hunt({ status: HuntStatus.Pending }),
+			hunt: huntFactory({ status: HuntStatus.Pending }),
 			hunterIds: [1],
 		});
 		expect(mocks.notifyHunters).not.toHaveBeenCalled();
@@ -397,9 +356,9 @@ describe('updateHunt', () => {
 		const error = new Error('assignment failed');
 		mocks.huntSpot.updateManyAndReturn.mockResolvedValue([{ id: 21 }]);
 		mocks.huntSpot.update.mockRejectedValue(error);
-		await expect(updateHunt({ hunt: hunt(), hunterIds: [1] })).rejects.toBe(
-			error,
-		);
+		await expect(
+			updateHunt({ hunt: huntFactory(), hunterIds: [1] }),
+		).rejects.toBe(error);
 		expect(mocks.notifyHunters).not.toHaveBeenCalled();
 		expect(mocks.notifyHuntsReload).not.toHaveBeenCalled();
 	});
@@ -423,7 +382,7 @@ describe('completeHunt', () => {
 	it('does not pay or notify hunters for an already complete hunt', async () => {
 		mocks.hunterIdsByHunt.mockResolvedValue([1]);
 		mocks.hunt.findUniqueOrThrow.mockResolvedValue(
-			hunt({ status: HuntStatus.Complete }),
+			huntFactory({ status: HuntStatus.Complete }),
 		);
 		await completeHunt(options);
 		expect(mocks.hunter.findMany).not.toHaveBeenCalled();
@@ -433,9 +392,9 @@ describe('completeHunt', () => {
 
 	it('splits payment among living hunters, rounds ratings, and preserves completion time', async () => {
 		const completedAt = new Date('2026-03-14T12:00:00Z');
-		const current = hunt({ completedAt });
-		const alice = hunter({ id: 1, rating: 3.25 });
-		const bob = hunter({ id: 2, rating: 2.24 });
+		const current = huntFactory({ completedAt });
+		const alice = hunterFactory({ id: 1, rating: 3.25 });
+		const bob = hunterFactory({ id: 2, rating: 2.24 });
 		mocks.hunterIdsByHunt.mockResolvedValue([1, 2, 3]);
 		mocks.hunt.findUniqueOrThrow.mockResolvedValue(current);
 		mocks.hunter.findMany.mockResolvedValue([alice, bob]);
@@ -479,8 +438,8 @@ describe('completeHunt', () => {
 	it('sets the completion time when absent and clamps ratings to the hunter range', async () => {
 		mocks.hunterIdsByHunt.mockResolvedValue([1, 2]);
 		mocks.hunter.findMany.mockResolvedValue([
-			hunter({ id: 1, rating: -10 }),
-			hunter({ id: 2, rating: 20 }),
+			hunterFactory({ id: 1, rating: -10 }),
+			hunterFactory({ id: 2, rating: 20 }),
 		]);
 		await completeHunt(options);
 		expect(mocks.hunt.update).toHaveBeenCalledWith(
@@ -507,7 +466,7 @@ describe('completeHunt', () => {
 	])(
 		'notifies only on rating threshold crossings from %s with hunt rating %s',
 		async (oldRating, huntRating, notification) => {
-			const participant = hunter({ rating: oldRating });
+			const participant = hunterFactory({ rating: oldRating });
 			mocks.hunterIdsByHunt.mockResolvedValue([1]);
 			mocks.hunter.findMany.mockResolvedValue([participant]);
 			await completeHunt({ ...options, huntRating });
@@ -533,7 +492,7 @@ describe('completeHunt', () => {
 	it('propagates a payment update failure without sending a completion notification', async () => {
 		const error = new Error('payment failed');
 		mocks.hunterIdsByHunt.mockResolvedValue([1]);
-		mocks.hunter.findMany.mockResolvedValue([hunter()]);
+		mocks.hunter.findMany.mockResolvedValue([hunterFactory()]);
 		mocks.hunter.update.mockRejectedValue(error);
 		await expect(completeHunt(options)).rejects.toBe(error);
 		expect(mocks.notifyHunter).not.toHaveBeenCalled();

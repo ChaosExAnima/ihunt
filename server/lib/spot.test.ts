@@ -7,8 +7,6 @@ import {
 import { MINUTE } from '@ihunt/lib/formats';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Hunt, HuntSpot } from './db';
-
 const mocks = vi.hoisted(() => ({
 	hunt: { findUniqueOrThrow: vi.fn(), count: vi.fn() },
 	huntSpot: {
@@ -40,50 +38,15 @@ import {
 	spotsFromHunter,
 	syncSpotsForHunt,
 } from './spot';
+import { huntFactory, spotFactory } from './tests';
 
 const now = new Date('2026-03-15T12:00:00Z');
-
-function spot(overrides: Partial<HuntSpot> = {}): HuntSpot {
-	return {
-		id: 1,
-		huntId: 10,
-		hunterId: null,
-		fromHunterId: null,
-		status: SpotStatus.Empty,
-		createdAt: now,
-		updatedAt: now,
-		paid: null,
-		...overrides,
-	};
-}
-
-function hunt(overrides: Partial<Hunt> = {}): Hunt {
-	return {
-		id: 10,
-		code: 'A1',
-		createdAt: now,
-		scheduledAt: now,
-		completedAt: null,
-		name: 'Hunt',
-		description: '',
-		place: null,
-		warnings: null,
-		status: HuntStatus.Available,
-		danger: 1,
-		maxHunters: 2,
-		minRating: 0,
-		rating: null,
-		comment: null,
-		payment: 0,
-		...overrides,
-	};
-}
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(now);
 	vi.resetAllMocks();
-	mocks.hunt.findUniqueOrThrow.mockResolvedValue(hunt());
+	mocks.hunt.findUniqueOrThrow.mockResolvedValue(huntFactory());
 	mocks.hunt.count.mockResolvedValue(0);
 	mocks.huntSpot.findMany.mockResolvedValue([]);
 	mocks.hunter.updateMany.mockResolvedValue({ count: 1 });
@@ -112,9 +75,9 @@ describe('spot lookups', () => {
 
 	it('returns assigned hunter IDs in spot order', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot({ hunterId: 3 }),
-			spot({ id: 2 }),
-			spot({ id: 3, hunterId: 4 }),
+			spotFactory({ hunterId: 3 }),
+			spotFactory({ id: 2 }),
+			spotFactory({ id: 3, hunterId: 4 }),
 		]);
 
 		expect(await hunterIdsByHunt(10)).toEqual([3, 4]);
@@ -127,12 +90,12 @@ describe('spot lookups', () => {
 
 describe('assertCanJoinHunt', () => {
 	it('prefers the hunter’s valid invitation over an earlier empty spot', async () => {
-		const invitation = spot({
+		const invitation = spotFactory({
 			id: 2,
 			hunterId: 7,
 			status: SpotStatus.Locked,
 		});
-		mocks.huntSpot.findMany.mockResolvedValue([spot(), invitation]);
+		mocks.huntSpot.findMany.mockResolvedValue([spotFactory(), invitation]);
 
 		expect(await assertCanJoinHunt({ huntId: 10, hunterId: 7 })).toEqual(
 			invitation,
@@ -144,7 +107,7 @@ describe('assertCanJoinHunt', () => {
 		[HuntStatus.Active, 'Hunt is not available'],
 		[HuntStatus.Cancelled, 'Hunt is not available'],
 	])('rejects a hunt with status %s', async (status, message) => {
-		mocks.hunt.findUniqueOrThrow.mockResolvedValue(hunt({ status }));
+		mocks.hunt.findUniqueOrThrow.mockResolvedValue(huntFactory({ status }));
 		await expect(
 			assertCanJoinHunt({ huntId: 10, hunterId: 7 }),
 		).rejects.toMatchObject({
@@ -156,8 +119,8 @@ describe('assertCanJoinHunt', () => {
 
 	it('rejects an existing participant, even when an empty spot is available', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot(),
-			spot({ id: 2, hunterId: 7, status: SpotStatus.Taken }),
+			spotFactory(),
+			spotFactory({ id: 2, hunterId: 7, status: SpotStatus.Taken }),
 		]);
 		await expect(
 			assertCanJoinHunt({ huntId: 10, hunterId: 7 }),
@@ -169,8 +132,8 @@ describe('assertCanJoinHunt', () => {
 
 	it('rejects an expired invitation even when another spot is empty', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot(),
-			spot({
+			spotFactory(),
+			spotFactory({
 				id: 2,
 				hunterId: 7,
 				status: SpotStatus.Locked,
@@ -188,7 +151,7 @@ describe('assertCanJoinHunt', () => {
 	});
 
 	it('accepts an invitation exactly at the expiry threshold', async () => {
-		const invitation = spot({
+		const invitation = spotFactory({
 			hunterId: 7,
 			status: SpotStatus.Locked,
 			updatedAt: new Date(now.getTime() - HUNT_INVITE_MINUTES * MINUTE),
@@ -201,7 +164,7 @@ describe('assertCanJoinHunt', () => {
 
 	it('rejects a full hunt without counting other hunts', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot({ hunterId: 8, status: SpotStatus.Locked }),
+			spotFactory({ hunterId: 8, status: SpotStatus.Locked }),
 		]);
 		await expect(
 			assertCanJoinHunt({ huntId: 10, hunterId: 7 }),
@@ -213,7 +176,7 @@ describe('assertCanJoinHunt', () => {
 	});
 
 	it('rejects hunters with another active or available hunt', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+		mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 		mocks.hunt.count.mockResolvedValue(1);
 		await expect(
 			assertCanJoinHunt({ huntId: 10, hunterId: 7 }),
@@ -239,7 +202,7 @@ describe('assertCanJoinHunt', () => {
 	it.each([HUNT_MAX_PER_DAY, HUNT_MAX_PER_DAY + 1])(
 		'rejects a daily count of %i',
 		async (count) => {
-			mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+			mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 			mocks.hunt.count
 				.mockResolvedValueOnce(0)
 				.mockResolvedValueOnce(count);
@@ -258,9 +221,9 @@ describe('assertCanJoinHunt', () => {
 			const date = new Date(2026, 2, 20, 15, 30);
 			const fallback = new Date(2026, 2, 25, 16, 0);
 			mocks.hunt.findUniqueOrThrow.mockResolvedValue(
-				hunt({ scheduledAt: scheduled ? date : null }),
+				huntFactory({ scheduledAt: scheduled ? date : null }),
 			);
-			mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+			mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 			mocks.hunt.count
 				.mockResolvedValueOnce(0)
 				.mockResolvedValueOnce(HUNT_MAX_PER_DAY - 1);
@@ -275,7 +238,7 @@ describe('assertCanJoinHunt', () => {
 					hunterId: 7,
 					date: fallback,
 				}),
-			).toEqual(spot());
+			).toEqual(spotFactory());
 			expect(mocks.hunt.count).toHaveBeenNthCalledWith(2, {
 				where: {
 					id: { not: 10 },
@@ -299,9 +262,9 @@ describe('invitations', () => {
 
 	it('deduplicates candidates, skips existing and busy hunters, and limits invitations to empty spots', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot({ hunterId: 2, status: SpotStatus.Taken }),
-			spot({ id: 2 }),
-			spot({ id: 3 }),
+			spotFactory({ hunterId: 2, status: SpotStatus.Taken }),
+			spotFactory({ id: 2 }),
+			spotFactory({ id: 3 }),
 		]);
 		mocks.hunt.count.mockResolvedValueOnce(1).mockResolvedValue(0);
 
@@ -316,7 +279,7 @@ describe('invitations', () => {
 
 	it('does not check candidates when no empty spots exist', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot({ hunterId: 2, status: SpotStatus.Taken }),
+			spotFactory({ hunterId: 2, status: SpotStatus.Taken }),
 		]);
 		expect(await hunterIdsToInvite({ huntId: 10, hunterIds: [3] })).toEqual(
 			[],
@@ -326,8 +289,8 @@ describe('invitations', () => {
 
 	it('does not check candidates who are already on the hunt', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot(),
-			spot({ id: 2, hunterId: 3, status: SpotStatus.Locked }),
+			spotFactory(),
+			spotFactory({ id: 2, hunterId: 3, status: SpotStatus.Locked }),
 		]);
 		expect(
 			await hunterIdsToInvite({ huntId: 10, hunterIds: [3, 3] }),
@@ -336,10 +299,13 @@ describe('invitations', () => {
 	});
 
 	it('locks distinct candidates in sorted order, excludes the inviter, and preserves candidate order', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot(), spot({ id: 2 })]);
+		mocks.huntSpot.findMany.mockResolvedValue([
+			spotFactory(),
+			spotFactory({ id: 2 }),
+		]);
 		mocks.huntSpot.findFirst
-			.mockResolvedValueOnce(spot())
-			.mockResolvedValueOnce(spot({ id: 2 }));
+			.mockResolvedValueOnce(spotFactory())
+			.mockResolvedValueOnce(spotFactory({ id: 2 }));
 		mocks.huntSpot.updateMany.mockResolvedValue({ count: 1 });
 
 		const result = await inviteHuntersToSpots({
@@ -353,8 +319,12 @@ describe('invitations', () => {
 			[{ where: { id: 5 }, data: { id: 5 } }],
 		]);
 		expect(result).toEqual([
-			spot({ hunterId: 5, status: SpotStatus.Locked, fromHunterId: 7 }),
-			spot({
+			spotFactory({
+				hunterId: 5,
+				status: SpotStatus.Locked,
+				fromHunterId: 7,
+			}),
+			spotFactory({
 				id: 2,
 				hunterId: 3,
 				status: SpotStatus.Locked,
@@ -368,22 +338,25 @@ describe('invitations', () => {
 	});
 
 	it('stops when a selected spot disappears or its conditional claim loses', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot(), spot({ id: 2 })]);
+		mocks.huntSpot.findMany.mockResolvedValue([
+			spotFactory(),
+			spotFactory({ id: 2 }),
+		]);
 		mocks.huntSpot.findFirst
-			.mockResolvedValueOnce(spot())
-			.mockResolvedValueOnce(spot({ id: 2 }));
+			.mockResolvedValueOnce(spotFactory())
+			.mockResolvedValueOnce(spotFactory({ id: 2 }));
 		mocks.huntSpot.updateMany
 			.mockResolvedValueOnce({ count: 1 })
 			.mockResolvedValueOnce({ count: 0 });
 
 		expect(
 			await inviteHuntersToSpots({ huntId: 10, hunterIds: [3, 4] }),
-		).toEqual([spot({ hunterId: 3, status: SpotStatus.Locked })]);
+		).toEqual([spotFactory({ hunterId: 3, status: SpotStatus.Locked })]);
 		expect(mocks.huntSpot.updateMany).toHaveBeenCalledTimes(2);
 	});
 
 	it('returns no invitation when a spot disappears before it is selected', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+		mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 		mocks.huntSpot.findFirst.mockResolvedValue(null);
 		expect(
 			await inviteHuntersToSpots({ huntId: 10, hunterIds: [3] }),
@@ -398,12 +371,12 @@ describe('invitations', () => {
 		});
 		let reads = 0;
 		let owner: number | null = null;
-		mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+		mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 		mocks.huntSpot.findFirst.mockImplementation(async () => {
 			reads++;
 			if (reads === 2) releaseReads();
 			await bothRead;
-			return spot();
+			return spotFactory();
 		});
 		mocks.huntSpot.updateMany.mockImplementation(
 			({
@@ -489,16 +462,19 @@ describe('spot maintenance', () => {
 	});
 
 	it('does nothing when the spot count is already in sync', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot(), spot({ id: 2 })]);
-		await syncSpotsForHunt(hunt());
+		mocks.huntSpot.findMany.mockResolvedValue([
+			spotFactory(),
+			spotFactory({ id: 2 }),
+		]);
+		await syncSpotsForHunt(huntFactory());
 		expect(mocks.huntSpot.deleteMany).not.toHaveBeenCalled();
 		expect(mocks.huntSpot.createMany).not.toHaveBeenCalled();
 	});
 
 	it('creates only missing spots', async () => {
-		mocks.huntSpot.findMany.mockResolvedValue([spot()]);
+		mocks.huntSpot.findMany.mockResolvedValue([spotFactory()]);
 		mocks.huntSpot.createMany.mockResolvedValue({ count: 2 });
-		await syncSpotsForHunt(hunt({ maxHunters: 3 }));
+		await syncSpotsForHunt(huntFactory({ maxHunters: 3 }));
 		expect(mocks.huntSpot.createMany).toHaveBeenCalledWith({
 			data: [{ huntId: 10 }, { huntId: 10 }],
 		});
@@ -507,16 +483,16 @@ describe('spot maintenance', () => {
 
 	it('prunes the spots above the limit, including when the limit is zero', async () => {
 		mocks.huntSpot.findMany.mockResolvedValue([
-			spot(),
-			spot({ id: 2 }),
-			spot({ id: 3 }),
+			spotFactory(),
+			spotFactory({ id: 2 }),
+			spotFactory({ id: 3 }),
 		]);
 		mocks.huntSpot.deleteMany.mockResolvedValue({ count: 2 });
-		await syncSpotsForHunt(hunt({ maxHunters: 1 }));
+		await syncSpotsForHunt(huntFactory({ maxHunters: 1 }));
 		expect(mocks.huntSpot.deleteMany).toHaveBeenLastCalledWith({
 			where: { id: { in: [2, 3] } },
 		});
-		await syncSpotsForHunt(hunt({ maxHunters: 0 }));
+		await syncSpotsForHunt(huntFactory({ maxHunters: 0 }));
 		expect(mocks.huntSpot.deleteMany).toHaveBeenLastCalledWith({
 			where: { id: { in: [1, 2, 3] } },
 		});
