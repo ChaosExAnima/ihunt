@@ -8371,12 +8371,12 @@ __metadata:
   linkType: hard
 
 "iron-session@npm:^9.0.0":
-  version: 9.0.1
-  resolution: "iron-session@npm:9.0.1"
+  version: 9.1.1
+  resolution: "iron-session@npm:9.1.1"
   dependencies:
     cookie: "npm:^2.0.1"
     iron-webcrypto: "npm:^2.0.0"
-  checksum: 10c0/45006ed766535c7380f0d0e2bf4abd786e631e261bf4d722695a3022862b715c999364c52059cc7d250b6c05fabb7979e6ff01cba9ad5bad7bc08245a153441b
+  checksum: 10c0/c7f1d5230662e7c2c8aba78ecb934095b0705b84f54f51393eeb2bae26f20a984b5e00eb4790fc9c6fc6980500cd077d1a6d47625384b07323a6717d0530e672
   languageName: node
   linkType: hard
 
