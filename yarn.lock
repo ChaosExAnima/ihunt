@@ -1636,12 +1636,12 @@ __metadata:
   linkType: hard
 
 "@fastify/cors@npm:^11.2.0":
-  version: 11.3.1
-  resolution: "@fastify/cors@npm:11.3.1"
+  version: 11.4.3
+  resolution: "@fastify/cors@npm:11.4.3"
   dependencies:
     fastify-plugin: "npm:^6.0.0"
     toad-cache: "npm:^3.7.0"
-  checksum: 10c0/0413b7e8251ec59c6f1901d618ee375a9d60dcf5b07f5cc1482dd1800a6aef7b1ce0cd7728fee60681d1d1ce09a4256ccce7cee0a1e5ef7093364fcbd6d5c00b
+  checksum: 10c0/685582adf3e05fb7cf9a8a90a414e18b319edf034b2c56a264590286c9dd6399ed6e952f152f2459faf7f7adaa90c100c14b39ec51b2bc8d4d45d676444cc445
   languageName: node
   linkType: hard
 
